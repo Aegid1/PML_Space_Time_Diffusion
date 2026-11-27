@@ -1,6 +1,7 @@
 import torch
 
 
+
 def get_linear_beta_function(beta_min: float, beta_max: float):
     """
     Returns:
@@ -18,7 +19,7 @@ def get_linear_beta_function(beta_min: float, beta_max: float):
 
 
 class VP:
-    """Variance preserving (VP) SDE, a.k.a. time rescaled Ohrnstein Uhlenbeck (OU) SDE."""
+    """Variance preserving SDE."""
 
     def __init__(self, beta_min: float = 0.1, beta_max: float = 20.0):
         self.beta, self.log_mean_coeff = get_linear_beta_function(
@@ -27,24 +28,26 @@ class VP:
         )
 
     def sde(self, x, t):
-        beta_t = self.beta(t)
+        beta_t = self.beta(t).reshape(-1)
         diffusion = torch.sqrt(beta_t)
-        drift = -0.5 * beta_t[:, None] * x
+        drift = -0.5 * beta_t.reshape(-1, *([1] * (x.ndim - 1))) * x
         return drift, diffusion
 
     def std(self, t):
         return torch.sqrt(self.variance(t))
 
     def variance(self, t):
-        return 1.0 - torch.exp(2 * self.log_mean_coeff(t))
+        # Avoid cancellation near t=0, where float32 exp(log_alpha) is very close to one.
+        return -torch.expm1(2 * self.log_mean_coeff(t))
 
     def marginal_prob(self, x, t):
         """Mean and std of the marginal at time t."""
-        mean_coeff = torch.exp(self.log_mean_coeff(t))
-        return mean_coeff * x, self.std(t)
+        shape = (-1, *([1] * (x.ndim - 1)))
+        mean_coeff = torch.exp(self.log_mean_coeff(t)).reshape(shape)
+        return mean_coeff * x, self.std(t).reshape(shape)
 
     def reverse_sde(self, x, t, score):
         """Compute the reverse-time drift and diffusion from a score tensor."""
         drift, diffusion = self.sde(x, t)
-        drift = -drift + diffusion[:, None] ** 2 * score
+        drift = -drift + diffusion.reshape(-1, *([1] * (x.ndim - 1))) ** 2 * score
         return drift, diffusion

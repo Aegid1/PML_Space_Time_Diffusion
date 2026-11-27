@@ -1,0 +1,60 @@
+"""Topology and backbone dihedrals for alanine trajectory analysis."""
+import json
+
+import h5py
+import numpy as np
+import torch
+
+
+PHI_INDICES = [4, 6, 8, 14]
+PSI_INDICES = [6, 8, 14, 16]
+
+
+def compute_dihedrals(positions, phi_indices=PHI_INDICES, psi_indices=PSI_INDICES):
+    """Return signed phi and psi angles in radians, preserving the notebook convention."""
+    atom_indices = [phi_indices, psi_indices]
+    p0, p1, p2, p3 = positions[..., atom_indices, :].unbind(dim=-2)
+    b0 = p0 - p1
+    b1 = p2 - p1
+    b2 = p3 - p2
+    b1 = b1 / torch.linalg.vector_norm(b1, dim=-1, keepdim=True).clamp_min(1e-12)
+    v = b0 - (b0 * b1).sum(dim=-1, keepdim=True) * b1
+    w = b2 - (b2 * b1).sum(dim=-1, keepdim=True) * b1
+    x = (v * w).sum(dim=-1)
+    y = (torch.linalg.cross(b1, v, dim=-1) * w).sum(dim=-1)
+    return torch.atan2(y, x)
+
+
+def load_topology_and_dihedrals(trajectory_file, chunk_size=10000):
+    """Read the topology and backbone torsions without loading all Cartesian frames."""
+    with h5py.File(trajectory_file, "r") as data:
+        topology = json.loads(data["topology"][0])
+        coordinates = data["coordinates"]
+        angles = np.empty((len(coordinates), 2), dtype=np.float64)
+        for start in range(0, len(coordinates), chunk_size):
+            # Float64 chunks limit memory use and reduce torsion roundoff.
+            positions = torch.from_numpy(coordinates[start:start + chunk_size]).double()
+            angles[start:start + len(positions)] = compute_dihedrals(positions).numpy()
+    return topology, angles
+
+
+def select_representative_conformers(trajectory_file, angles, regions):
+    """Select actual trajectory frames nearest the observed basin peaks in torsion space."""
+    angles = np.asarray(angles, dtype=np.float64)
+    structures = []
+    records = []
+    with h5py.File(trajectory_file, "r") as data:
+        coordinates = data["coordinates"]
+        for label, center in regions.items():
+            target_degrees = np.asarray(center, dtype=np.float64)
+            # Select observed frames without averaging or minimizing coordinates.
+            offsets = np.angle(np.exp(1j * (angles - np.deg2rad(target_degrees))))
+            squared_distances = np.square(offsets).sum(axis=1)
+            frame_index = int(squared_distances.argmin())
+            structure = coordinates[frame_index].copy()
+            structures.append(structure)
+            records.append({
+                "label": label,
+                "angles_degrees": np.rad2deg(angles[frame_index]).tolist(),
+            })
+    return np.stack(structures), records

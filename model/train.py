@@ -1,20 +1,19 @@
-import os
 from pathlib import Path
-import h5py
+
 import numpy as np
 import torch
 from tqdm import tqdm
-from matplotlib import pyplot as plt
 from torch.optim import AdamW
-from model.Model import Model
-from model.VP import VP
+from torch.utils.data import DataLoader
+from pml_model.data import DATA_DIR, HDF5Dataset, load_datasets
+from pml_model.model import Model
+from pml_model.vp import VP
 
 vp = VP()
 SEED = 42
-OUTPUT_DIR = os.path.join("..", "data", "mueller_brown")
-DATA_DIR = os.path.join("..", "data")
 
-def perturb(t, data):
+
+def perturb(t, data, noise=None):
     """
     Perturb the data x(0) using the forward SDE to get x(t).
 
@@ -23,8 +22,8 @@ def perturb(t, data):
         noise: sampled noise
         std: standard deviation at time t
     """
+    noise = torch.randn_like(data) if noise is None else noise
     mean, std = vp.marginal_prob(data, t)
-    noise = torch.randn_like(data)
     return mean + std * noise, noise, std
 
 
@@ -33,88 +32,99 @@ def errors(noise, score, std):
 
 
 def diffusion_loss_fn(batch, ts, model):
+    batch = batch.reshape(len(batch), -1)
     x_t, noise, std = perturb(ts, batch)
     score = model(x_t, ts)
     e = errors(noise, score, std)
     return torch.mean(e**2)
 
 
-def load_data(dataset="aldp", transformation=None, n_train=None, n_test=None, gap=0, root=DATA_DIR):
-    """Return lazy training and test generators without shuffling the samples to avoid data leakage."""
-    paths = {
-        "aldp": "aldp/AImplicitUnconstrained/traj0.h5",
-        "mueller_brown": "mueller_brown/traj0.h5"
-    }
-    path = Path(root) / paths[dataset]
-    with h5py.File(path, "r") as data:
-        n_samples = len(data["coordinates"])
+def load_data(dataset="aldp", transformation=None, n_train=None, n_test=None, root=DATA_DIR):
+    """Return lazy training and test generators."""
+    train_data, test_data = load_datasets(dataset, transformation, n_train, n_test, root, validation_transformation=transformation)
 
-    n_train = int(0.8 * (n_samples - gap)) if n_train is None else n_train
-    n_test = n_samples - n_train - gap if n_test is None else n_test
+    def generate(data):
+        try:
+            for index in range(len(data)):
+                yield data[index]
+        finally:
+            data.close()
 
-    def generate(start, stop):
-        with h5py.File(path, "r") as data:
-            for i in range(start, stop):
-                sample = torch.from_numpy(data["coordinates"][i].copy()).float()
-                yield transformation(sample) if transformation is not None else sample
-
-    return generate(0, n_train), generate(n_samples - n_test, n_samples)
+    return generate(train_data), generate(test_data)
 
 
-def train_loop(data, loss_fn, epochs, BS, model, optimizer, validation_data):
+def train_loop(data, loss_fn, epochs, BS, model, optimizer, validation_data=None):
+    """Train from lazy datasets or tensors; validation uses fixed-noise DSM."""
     losses, validation_losses = [], []
-    model.train()
-
-    # We use fixed noise levels for validation
-    validation_rng = torch.Generator().manual_seed(SEED + 1)
-    validation_t = torch.rand(len(validation_data), 1, generator=validation_rng) * (1 - 1e-5) + 1e-5
-    validation_noise = torch.randn(validation_data.shape, generator=validation_rng)
-    mean, std = vp.marginal_prob(validation_data, validation_t)
-    validation_x = mean + std * validation_noise
-
-    def step(optimizer, model, data, idx):
-        batch = data[idx]
-        ts = torch.rand(BS, 1) * (1 - 1e-5) + 1e-5
-        loss = loss_fn(batch, ts, model)
-        loss.backward()
-        optimizer.step()
-        return loss
+    parameter = next(model.parameters())
+    # Fetch and transform samples each epoch without caching the full trajectory.
+    # Keep partial batches and weight their losses by size so no frames are silently discarded.
+    train_loader = data if isinstance(data, DataLoader) else DataLoader(data, batch_size=BS, shuffle=True, drop_last=False)
+    validation_loader = None if validation_data is None else validation_data if isinstance(validation_data, DataLoader) else DataLoader(validation_data, batch_size=BS, shuffle=False)
 
     for _ in tqdm(range(epochs)):
-        perm = torch.randperm(data.size(0))[: data.size(0) // BS * BS]
-        perm = perm.reshape(-1, BS)
-
-        epoch_losses = []
-        for idx in perm:
+        model.train()
+        epoch_loss, n_values = 0.0, 0
+        for batch in train_loader:
+            batch = batch.to(device=parameter.device, dtype=parameter.dtype)
             optimizer.zero_grad()
-            loss = step(optimizer, model, data, idx)
-            epoch_losses.append(loss.item())
+            ts = torch.rand(len(batch), 1, device=batch.device, dtype=batch.dtype) * (1 - 1e-5) + 1e-5
+            loss = loss_fn(batch, ts, model)
+            loss.backward()
+            optimizer.step()
+            epoch_loss += loss.item() * batch.numel()
+            n_values += batch.numel()
 
-        losses.append(np.mean(epoch_losses))
-        score = model(validation_x.detach(), validation_t, create_graph=False)
-        valdation_loss = torch.mean(errors(validation_noise, score, std) ** 2)
-        validation_losses.append(valdation_loss.item())
+        losses.append(epoch_loss / n_values)
+        if validation_loader is None:
+            continue
+        
+        model.eval()
+        # Reuse the same validation times and noise each epoch.
+        validation_rng = torch.Generator(device=parameter.device).manual_seed(SEED + 1)
+        validation_loss, n_values = 0.0, 0
+        for batch in validation_loader:
+            batch = batch.to(device=parameter.device, dtype=parameter.dtype)
+            batch = batch.reshape(len(batch), -1)
+            validation_t = torch.rand(len(batch), 1, device=batch.device, dtype=batch.dtype, generator=validation_rng) * (1 - 1e-5) + 1e-5
+            validation_noise = torch.randn(batch.shape, device=batch.device, dtype=batch.dtype, generator=validation_rng)
+            validation_x, validation_noise, std = perturb(validation_t, batch, noise=validation_noise)
+            # Input gradients are required by the energy-based score even during evaluation.
+            with torch.enable_grad():
+                score = model(validation_x.detach(), validation_t, create_graph=False)
+            loss = torch.mean(errors(validation_noise, score, std) ** 2)
+            validation_loss += loss.item() * batch.numel()
+            n_values += batch.numel()
+        validation_losses.append(validation_loss / n_values)
+
+    model.train()
 
     return {"train": losses, "validation": validation_losses}
 
 
-if __name__ == "__main__":
+def train(data_dir, epochs=180, batch_size=128):
+    torch.manual_seed(42)
+    data = HDF5Dataset(data_dir / "traj0.h5")
     model = Model(dim=2, hidden_dim=92, n_layers=3)
     optimizer = AdamW(model.parameters(), lr=3e-4)
+    try:
+        train_loop(data, diffusion_loss_fn, epochs, batch_size, model, optimizer)
+    finally:
+        data.close()
+    torch.save(model.state_dict(), data_dir / "model.pt")
+    return model
 
-    train_generator, test_generator = load_data("mueller_brown", gap=10_000)
-    train_data, test_data = torch.stack(list(train_generator)), torch.stack(list(test_generator))
-    print("Training samples:", len(train_data), "| Test samples:", len(test_data))
 
-    train_history = train_loop(train_data, diffusion_loss_fn, 100, 512, model, optimizer, test_data)
-    torch.save(model.state_dict(), os.path.join(OUTPUT_DIR, "model.pt"))
-    plt.figure(figsize=(5, 3))
-    plt.title("Loss")
-    plt.plot(train_history["train"], label="Training")
-    plt.plot(train_history["validation"], label="Test")
-    plt.xlabel("Epoch")
-    plt.ylabel("Loss")
-    plt.legend()
-    plt.gcf().savefig(os.path.join(OUTPUT_DIR, "training_loss.png"), bbox_inches="tight", dpi=180)
-    plt.show()
-    print("Final Loss:", {key: values[-1] for key, values in train_history.items()})
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[1]
+    data_dir = root / "data" / "mueller_brown"
+    torch.set_num_threads(1)
+    model = train(data_dir)
+    data = HDF5Dataset(data_dir / "traj0.h5")
+    n_samples = len(data)
+    data.close()
+    generated = model.sample(n_samples, num_steps=1000, seed=42).detach()
+    np.save(data_dir / "figure_generated_samples.npy", generated.numpy())
+    print(f"Saved {data_dir / 'model.pt'}")
+    print(f"Saved {data_dir / 'figure_generated_samples.npy'}")
+

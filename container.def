@@ -1,0 +1,18 @@
+Bootstrap: docker
+From: ubuntu:24.04
+
+%post
+	export TMPDIR=/var/tmp
+	apt-get update
+	apt-get install -y build-essential vim tmux screen nano htop curl bash zsh wget git less tar gzip procps gnupg unzip zlib1g-dev
+
+	mkdir  /uv_bin
+	curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="/uv_bin" sh
+
+%environment
+	export UV_HOME=/uv_data
+	export UV_NO_GLOBAL=1
+	export PATH=/uv_bin:$PATH
+	export UV_CACHE_DIR=/uv_cache
+	export UV_PROJECT_ENVIRONMENT=/uv_venv
+

@@ -19,7 +19,7 @@ MB_PARAMS = {
 MB_MINIMA = torch.tensor([[-0.558, 1.442],   # A: upper left, global minimum
                           [0.623, 0.028],    # B: lower right
                           [-0.050, 0.467]])  # C: middle
-MB_STATE_NAMES = ["A (upper left)", "B (lower right)", "C (middle)"]
+MB_STATE_NAMES = ["Minimum A", "Minimum B", "Minimum C"]
 MB_SADDLES = torch.tensor([[-0.822, 0.624],  # between A and C
                            [0.212, 0.293]])  # between C and B
 
