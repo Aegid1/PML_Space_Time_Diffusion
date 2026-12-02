@@ -1,7 +1,8 @@
 import torch
 from torch import nn
 from tqdm import tqdm
-from .VP import VP
+from pml_model.vp import VP
+
 
 class Model(nn.Module):
     """Energy-based MLP; score is -grad_x E_theta (x, t)."""
@@ -9,6 +10,9 @@ class Model(nn.Module):
     def __init__(self, dim=2, hidden_dim=92, n_layers=3):
         super().__init__()
         self.dim = dim
+        self.hidden_dim = hidden_dim
+        self.n_layers = n_layers
+        self.vp = VP()
 
         layers = []
         in_dim = dim + 1  # data dims + noise level
@@ -32,22 +36,25 @@ class Model(nn.Module):
         # we only need create_graph if we want the gradient of the score (i.e. during training)
         return -torch.autograd.grad(e.sum(), x, create_graph=create_graph)[0]
 
-
     @torch.no_grad()
-    def sample(self, num_samples, num_steps, seed=42, eps=1e-5):
+    def sample(self, num_samples, num_steps, seed=42, eps=0.0):
+        """Integrate the reverse VP SDE over exactly num_steps intervals ending at eps."""
         torch.manual_seed(seed)
         self.eval()
-        vp = VP()
-        ts = torch.linspace(1, eps, num_steps + 1)
-        x = torch.randn(num_samples, 2)
+        vp = self.vp
+        parameter = next(self.parameters())
+        # Interval boundaries reach eps without evaluating the score there.
+        ts = torch.linspace(1, eps, num_steps + 1, device=parameter.device, dtype=parameter.dtype)
+        x = torch.randn(num_samples, self.dim, device=parameter.device, dtype=parameter.dtype)
 
         for i in tqdm(range(num_steps), desc="Sampling"):
-            t = torch.full((num_samples,), ts[i].item())
+            t = ts[i].expand(num_samples)
             dt = ts[i] - ts[i + 1]
             # enable gradient computation to compute the energy
             with torch.enable_grad():
                 score = self.forward(x, t, create_graph=False)
             drift, diffusion = vp.reverse_sde(x, t, score)
             x_mean = x + drift * dt
-            x = x_mean + diffusion[:, None] * torch.sqrt(dt) * torch.randn_like(x)
+            noise = torch.randn_like(x)
+            x = x_mean + diffusion[:, None] * torch.sqrt(dt) * noise
         return x
