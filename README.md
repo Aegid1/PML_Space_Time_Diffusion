@@ -1,10 +1,10 @@
-# Milestone 1
+# Milestone 2
 
 ## Setup
 
-**Get CPU session:**
+**Get GPU session:**
 ```bash
-srun --partition=cpu-2h --ntasks-per-node=2 --mem=8GB --pty bash
+srun --partition=gpu-teaching-2h --gpus-per-node=1 --ntasks-per-node=2 --mem=8GB --pty bash
 ```
 
 **Move to folder:**
@@ -66,13 +66,13 @@ cp /tmp/container.sif container.sif
 ## Reproduce results
 
 ```sh
-srun --partition=cpu-2h --ntasks-per-node=2 --mem=8GB --pty bash
-# or srun --partition=gpu-2h --gpus-per-node=1 --ntasks-per-node=2 --mem=8GB --pty bash
-cd /home/gregorlied/PML-MS1
+srun --partition=gpu-teaching-2h --gpus-per-node=1 --ntasks-per-node=2 --mem=8GB --pty bash
+cd /home/gregorlied/PML-MS2
+mkdir -p data/aldp
+curl -fL https://raw.githubusercontent.com/rafalkarczewski/spacetime-geometry/1cbc54f2ae59b28bb2d6bc799a2c7b475d395cbb/molecular_experiments/final_frame.dat -o data/aldp/final_frame.dat
 cp container.sif /tmp/container.sif
-apptainer run --writable /tmp/container.sif uv run --no-sync -- python mueller_brown/generate_data.py
-apptainer run --writable /tmp/container.sif uv run --no-sync -- python model/train.py
-apptainer run --writable /tmp/container.sif uv run --no-sync -- python metrics.py
-apptainer run --writable /tmp/container.sif uv run --no-sync -- python figures.py
-apptainer run --writable /tmp/container.sif uv run --no-sync -- python alanine_dipeptide/main.py
+apptainer run --writable /tmp/container.sif uv run --frozen -- python -m alanine_dipeptide.main
+apptainer run --writable /tmp/container.sif uv run --frozen -- python -m model.geometry
+apptainer run --writable /tmp/container.sif uv run --frozen -- python -m unittest discover -s tests
+```
 ```

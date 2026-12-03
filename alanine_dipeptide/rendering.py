@@ -24,7 +24,7 @@ CAMERA_ROTATION = np.array([
 ])
 
 
-def _topology_atoms_and_bonds(topology):
+def extract_topology_atoms_and_bonds(topology):
     atoms = sorted(
         [atom for chain in topology["chains"] for residue in chain["residues"] for atom in residue["atoms"]],
         key=lambda atom: atom["index"],
@@ -32,7 +32,7 @@ def _topology_atoms_and_bonds(topology):
     return [atom["element"] for atom in atoms], np.asarray(topology["bonds"], dtype=int)
 
 
-def _align_structures(structures):
+def align_structures(structures):
     reference = REFERENCE_CORE_COORDINATES_NM
     reference = reference - reference.mean(axis=0)
     aligned = []
@@ -49,11 +49,11 @@ def _align_structures(structures):
     return np.asarray(aligned)
 
 
-def _hex_rgb(color):
+def hex_to_rgb(color):
     return np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)], dtype=float) / 255.0
 
 
-def _render(coordinates, elements, bonds, extent, resolution):
+def render_structure(coordinates, elements, bonds, extent, resolution):
     # Orthographic ray tracing of spheres and cylinders.
     supersampling = 2
     size = resolution * supersampling
@@ -134,7 +134,7 @@ def _render(coordinates, elements, bonds, extent, resolution):
             cylinder(coordinates[first], coordinates[second], BOND_RADIUS)
     for position, element in zip(coordinates, elements):
         color, radius = ATOM_STYLES[element]
-        sphere(position, radius, _hex_rgb(color))
+        sphere(position, radius, hex_to_rgb(color))
 
     visible = np.isfinite(depth)
     normal = normals[visible].astype(float)
@@ -167,8 +167,8 @@ def _render(coordinates, elements, bonds, extent, resolution):
 def render_conformers(structures, topology, resolution=800):
     """Render four all-atom frames in nm with the report's shared camera and scale."""
     structures = np.asarray(structures, dtype=float)
-    elements, bonds = _topology_atoms_and_bonds(topology)
-    aligned = _align_structures(structures)
+    elements, bonds = extract_topology_atoms_and_bonds(topology)
+    aligned = align_structures(structures)
     # Convert nm to Å to match display radii.
     camera_coordinates = 10.0 * aligned @ CAMERA_ROTATION
     radii = np.asarray([ATOM_STYLES[element][1] for element in elements])
@@ -177,5 +177,5 @@ def render_conformers(structures, topology, resolution=800):
     center = 0.5 * (lower + upper)
     half_width = 0.56 * float(np.max(upper - lower))
     extent = [float(center[0] - half_width), float(center[0] + half_width), float(center[1] - half_width), float(center[1] + half_width)]
-    images = [_render(coordinates, elements, bonds, extent, resolution) for coordinates in camera_coordinates]
+    images = [render_structure(coordinates, elements, bonds, extent, resolution) for coordinates in camera_coordinates]
     return images

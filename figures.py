@@ -10,7 +10,7 @@ import torch
 
 from alanine_dipeptide.main import generate_figure as alanine_figure
 from metrics import boltzmann_quadrature, density_modes, learned_energy, reference_density, X_RANGE, Y_RANGE
-from pml_model.vp import VP
+from model.vp import VP
 from mueller_brown.mueller_brown_analysis import assign_states, boltzmann_state_fractions, make_grid, minimum_energy_path, running_state_fractions
 from mueller_brown.mueller_brown_plotting import configure_energy_scale, relative_potential_contours, visualize_density_comparison, visualize_energy_landscapes, visualize_md_sampling_diagnostics, visualize_mueller_brown_equilibrium, visualize_mueller_brown_minimum_energy_path
 from visualization.utils import DOUBLE_COLUMN_WIDTH, FIGURE_HEIGHT, setup_plotting
@@ -93,7 +93,7 @@ def make_figures(samples, generated, model, config, start, output, alanine_data)
 
 
 if __name__ == "__main__":
-    from pml_model.model import Model
+    from model.model import Model
     from simulation.langevin import load_trajectory
 
     root = Path(__file__).resolve().parent
