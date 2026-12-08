@@ -116,6 +116,28 @@ class AdaptiveLogSNRSampler(nn.Module):
         }
 
 
+def _sample_ancestral_vp(model, dim, num_samples, num_steps, lambda_min, lambda_max, *, seed=42, wrap=True, batch_size=None):
+    """Ancestral VP sampler using learned clean means and uniform log-SNR steps."""
+    p = next(model.parameters())
+    generator = torch.Generator(device=p.device).manual_seed(seed)
+    lam = torch.linspace(lambda_min, lambda_max, num_steps + 1, device=p.device, dtype=p.dtype)
+    log_alpha = 0.5 * torch.nn.functional.logsigmoid(lam)
+    variance = torch.sigmoid(-lam)
+    step_batch = num_samples if batch_size is None else batch_size
+
+    outputs = []
+    for start in range(0, num_samples, step_batch):
+        count = min(step_batch, num_samples - start)
+        x = torch.randn((count, dim), device=p.device, dtype=p.dtype, generator=generator)
+        for i in range(num_steps):
+            x0 = model(x, lam[i])
+            mean, std = ddpm_posterior(x, x0, log_alpha[i], variance[i], log_alpha[i + 1], variance[i + 1])
+            x, _, _ = gaussian_perturbation(mean, std, generator=generator)
+        x = model(x, lam[-1])
+        outputs.append(mod_pi(x) if wrap else x)
+    return torch.cat(outputs, dim=0)
+
+
 class Denoiser(nn.Module):
     """Predict the Euclidean posterior mean of canonical clean angles, E[x0 | x_t]."""
 
@@ -166,22 +188,87 @@ class Denoiser(nn.Module):
         return self.mlp(torch.cat((angles, noise), dim=-1))
 
     @torch.no_grad()
-    def sample(self, num_samples, num_steps, seed=42, wrap=True):
+    def sample(self, num_samples, num_steps, seed=42, wrap=True, batch_size=None):
         """Ancestral VP sampler using learned clean means and uniform log-SNR steps.
 
         Convention: ``num_samples >= 1`` and ``num_steps >= 1``.
         """
-        p = next(self.parameters())
-        generator = torch.Generator(device=p.device).manual_seed(seed)
-        x = torch.randn((num_samples, 2), device=p.device, dtype=p.dtype, generator=generator)
-        lam = torch.linspace(self.lambda_min, self.lambda_max, num_steps + 1, device=p.device, dtype=p.dtype)
-        log_alpha = 0.5 * torch.nn.functional.logsigmoid(lam)
-        variance = torch.sigmoid(-lam)
+        return _sample_ancestral_vp(
+            self,
+            2,
+            num_samples,
+            num_steps,
+            self.lambda_min,
+            self.lambda_max,
+            seed=seed,
+            wrap=wrap,
+            batch_size=batch_size,
+        )
 
-        for i in range(num_steps):
-            x0 = self(x, lam[i])
-            mean, std = ddpm_posterior(x, x0, log_alpha[i], variance[i], log_alpha[i + 1], variance[i + 1])
-            x, _, _ = gaussian_perturbation(mean, std, generator=generator)
 
-        x = self(x, lam[-1])
-        return mod_pi(x) if wrap else x
+class EDMDenoiser(nn.Module):
+    """EDM-preconditioned VP denoiser: D_theta(x, lam) = c_skip * x + c_out * F_theta(c_in * x, lam)."""
+
+    def __init__(
+        self,
+        *,
+        dim=2,
+        hidden_size=128,
+        hidden_layers=3,
+        emb_size=128,
+        coord_scale=2.0,
+        sigma_data=1.0,
+        lambda_min=-12.0,
+        lambda_max=12.0,
+    ):
+        super().__init__()
+        self.dim = dim
+        self.sigma_data = float(sigma_data)
+        self.lambda_min = lambda_min
+        self.lambda_max = lambda_max
+        self.coord_embedding = SinusoidalEmbedding(emb_size, scale=coord_scale)
+        self.noise_embedding = SinusoidalEmbedding(emb_size, scale=1.0)
+        in_dim = dim + dim * emb_size + emb_size
+        self.mlp = nn.Sequential(
+            nn.Linear(in_dim, hidden_size),
+            nn.GELU(),
+            *(Block(hidden_size) for _ in range(hidden_layers)),
+            nn.Linear(hidden_size, dim),
+        )
+
+    def scalings(self, lam):
+        """Return EDM input, skip, and output preconditioning factors."""
+        alpha, sigma = alpha_sigma(lam)
+        sd2 = self.sigma_data**2
+        denom_sq = alpha.square() * sd2 + sigma.square()
+        denom = denom_sq.sqrt()
+        return 1.0 / denom, alpha * sd2 / denom_sq, sigma * self.sigma_data / denom
+
+    def raw_net(self, scaled_x, lam):
+        """Evaluate the unpreconditioned backbone network F_theta."""
+        lam = lam.reshape(-1).expand(len(scaled_x))
+        emb = self.coord_embedding(scaled_x).flatten(1)
+        noise = self.noise_embedding(lam)
+        return self.mlp(torch.cat((scaled_x, emb, noise), dim=-1))
+
+    def forward(self, x, lam):
+        """Evaluate D_theta(x, lam) predicting clean angles E[x0 | x_t]."""
+        lam_flat = lam.reshape(-1).expand(len(x))
+        c_in, c_skip, c_out = self.scalings(lam_flat)
+        f_out = self.raw_net(c_in[:, None] * x, lam_flat)
+        return c_skip[:, None] * x + c_out[:, None] * f_out
+
+    @torch.no_grad()
+    def sample(self, num_samples, num_steps, seed=42, wrap=True, batch_size=20480):
+        """Ancestral VP sampler over batched chains."""
+        return _sample_ancestral_vp(
+            self,
+            self.dim,
+            num_samples,
+            num_steps,
+            self.lambda_min,
+            self.lambda_max,
+            seed=seed,
+            wrap=wrap,
+            batch_size=batch_size,
+        )

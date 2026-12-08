@@ -99,3 +99,41 @@ def train_loop(
 
     model.train()
     return {"train": losses, "validation": validation_losses}
+
+
+def train_edm(data, model, *, epochs=200, batch_size=1024, lr=2e-3, seed=SEED):
+    """Train an EDMDenoiser under uniform log-SNR sampling with cosine-annealed AdamW."""
+    parameter = next(model.parameters())
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    loader_rng = torch.Generator().manual_seed(seed)
+    train_rng = torch.Generator(device=parameter.device).manual_seed(seed)
+    loader = data if isinstance(data, DataLoader) else DataLoader(data, batch_size=batch_size, shuffle=True, drop_last=False, generator=loader_rng)
+
+    losses = []
+    for _ in tqdm(range(epochs)):
+        model.train()
+        epoch_loss, n_seen = 0.0, 0
+        for batch in loader:
+            batch = mod_pi(batch.to(device=parameter.device, dtype=parameter.dtype))
+            optimizer.zero_grad()
+            bs = len(batch)
+            j = torch.arange(bs, device=batch.device, dtype=batch.dtype)
+            u = (j + torch.rand(bs, device=batch.device, dtype=batch.dtype, generator=train_rng)) / bs
+            lam = model.lambda_min + u * (model.lambda_max - model.lambda_min)
+            noise = torch.randn(batch.shape, device=batch.device, dtype=batch.dtype, generator=train_rng)
+            alpha, sigma = alpha_sigma(lam)
+            noisy = alpha[:, None] * batch + sigma[:, None] * noise
+            c_in, c_skip, c_out = model.scalings(lam)
+            target = (batch - c_skip[:, None] * noisy) / c_out[:, None]
+            pred = model.raw_net(c_in[:, None] * noisy, lam)
+            loss = (pred - target).square().sum(dim=-1).mean()
+            loss.backward()
+            optimizer.step()
+            epoch_loss += loss.item() * bs
+            n_seen += bs
+        scheduler.step()
+        losses.append(epoch_loss / n_seen)
+
+    model.train()
+    return {"train": losses}

@@ -182,8 +182,8 @@ def curve_energy(model, z, vp=None, *, return_segments=False):
     x_t, t = z[:, :-1], z[:, -1]
     eta_pts = natural_parameter(x_t, t, vp)
     mu_pts = expectation_parameter(model, x_t, t, vp)
-    # Keep exact signed symmetric KL terms scaled by (N - 1) / 2 (no per-term ReLU).
-    segments = (len(z) - 1) / 2 * (eta_pts.diff(dim=0) * mu_pts.diff(dim=0)).sum(dim=-1)
+    terms = eta_pts.diff(dim=0) * mu_pts.diff(dim=0)
+    segments = (len(z) - 1) / 2 * terms.sum(dim=-1)
     return segments if return_segments else segments.sum()
 
 
@@ -300,8 +300,29 @@ def gaussian_curve_check():
     return exact, results
 
 
+def exact_gaussian_geodesic(z_a, z_b, n_points=128, vp=None):
+    """Exact Poincaré-half-space geodesic t(s) and energy for N(0,I) with equal endpoint times."""
+    vp = VP() if vp is None else vp
+    t0 = z_a[-1]
+    alpha_0 = vp.log_mean_coeff(t0).exp()
+    sigma_0 = vp.variance(t0).sqrt()
+    dm = alpha_0 * (z_b[:-1] - z_a[:-1])
+    dim = len(dm)
+    du_sq = dm.square().sum() / (2 * dim)
+    d_h = torch.acosh(1.0 + du_sq / (2.0 * sigma_0.square()))
+    radius = torch.sqrt(sigma_0.square() + du_sq / 4.0)
+    s = torch.linspace(0, 1, n_points, dtype=z_a.dtype, device=z_a.device)
+    sigma_s = radius / torch.cosh((s - 0.5) * d_h)
+    integral_beta = -torch.log1p(-sigma_s.square())
+    delta_beta = vp.beta_max - vp.beta_min
+    t_exact = (-vp.beta_min + torch.sqrt(vp.beta_min**2 + 2.0 * delta_beta * integral_beta)) / delta_beta
+    return t_exact, float(dim * d_h.square())
+
+
 def run_geometry(output):
     """Check curve energy against a Gaussian and time one spline optimization."""
+    from alanine_dipeptide.plotting import plot_gaussian_geometry
+
     torch.set_num_threads(1)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
@@ -315,6 +336,8 @@ def run_geometry(output):
     start = perf_counter()
     curve = compute_geodesic(denoiser, z_a, z_b, n_points=128, n_controls=10, n_iter=150, lr=0.1)
     elapsed = perf_counter() - start
+    exact_t, exact_geodesic_energy = exact_gaussian_geodesic(z_a, z_b, n_points=128)
+    plot_gaussian_geometry(estimates, curve, exact_t, exact_geodesic_energy, output / "gaussian_geometry.pdf")
 
     with (output / "gaussian_geometry.txt").open("w") as file:
         print(f"Exact Gaussian energy: {exact:.12g}", file=file)
@@ -322,6 +345,8 @@ def run_geometry(output):
         for points, estimate, error in estimates:
             print(f"{points}, {estimate:.12g}, {error:.12g}", file=file)
         print(f"Spline energy (initial, best): {curve.energies[0]:.12g}, {curve.energies[curve.best_iteration]:.12g}", file=file)
+        print(f"Exact hyperbolic geodesic energy: {exact_geodesic_energy:.12g}", file=file)
+        print(f"Peak time (spline, exact): {curve.points[:, -1].max().item():.12g}, {exact_t.max().item():.12g}", file=file)
         print(f"Milliseconds per update: {elapsed * 1000 / (len(curve.energies) - 1):.3f}", file=file)
     print(f"Gaussian energy at 128 points: relative error {estimates[-1][2]:.3g}.", flush=True)
 

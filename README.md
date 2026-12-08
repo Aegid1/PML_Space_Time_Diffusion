@@ -9,7 +9,7 @@ srun --partition=gpu-teaching-2h --gpus-per-node=1 --ntasks-per-node=2 --mem=8GB
 
 **Move to folder:**
 ```bash
-cd /home/gregorlied/PML-MS1
+cd /home/gregorlied/PML-MS2
 ```
 
 **Create container file:**
@@ -74,5 +74,4 @@ cp container.sif /tmp/container.sif
 apptainer run --writable /tmp/container.sif uv run --frozen -- python -m alanine_dipeptide.main
 apptainer run --writable /tmp/container.sif uv run --frozen -- python -m model.geometry
 apptainer run --writable /tmp/container.sif uv run --frozen -- python -m unittest discover -s tests
-```
 ```

@@ -7,7 +7,6 @@ from scipy.ndimage import label, maximum_filter
 from scipy.special import logsumexp
 import torch
 
-from model.model import Model
 from model.vp import VP
 from mueller_brown.mueller_brown_potential import MB_MINIMA, compare_force_with_autograd, mueller_brown_potential
 from simulation.langevin import load_trajectory
@@ -163,6 +162,8 @@ def density_modes(density, x, y, maximum_relative_energy=10.0):
 
 
 if __name__ == "__main__":
+    from model.model import Model
+
     torch.set_num_threads(1)
     root = Path(__file__).resolve().parent
     data_dir = root / "data" / "mueller_brown"
