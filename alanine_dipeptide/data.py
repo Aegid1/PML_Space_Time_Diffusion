@@ -1,13 +1,45 @@
-"""Topology and backbone dihedrals for alanine trajectory analysis."""
+"""Topology, backbone dihedrals, and tabulated energy grids for alanine analysis."""
+from dataclasses import dataclass
 import json
+import math
 
 import h5py
 import numpy as np
 import torch
 
-
 PHI_INDICES = [4, 6, 8, 14]
 PSI_INDICES = [6, 8, 14, 16]
+
+
+@dataclass(frozen=True)
+class EnergyGrid:
+    """Uniform, endpoint-exclusive periodic grid stored in (phi, psi) order."""
+
+    phi: torch.Tensor
+    psi: torch.Tensor
+    angles: torch.Tensor
+    energies: torch.Tensor
+
+    @property
+    def shape(self):
+        return len(self.phi), len(self.psi)
+
+
+def load_energy_grid(path):
+    """Read finite (phi, psi, U) columns on a uniform endpoint-exclusive [-pi, pi)^2 grid."""
+    # Convention: path contains finite (phi, psi, U) columns with p prop exp(-U)
+    # on a complete, uniform, endpoint-exclusive periodic (n_phi, n_psi) grid in [-pi, pi)^2.
+    table = np.loadtxt(path, ndmin=2)
+    # Unlike upstream energy_function_approximation.ipynb#L39-L71, infer grid dimensions.
+    # The current file is 89 by 89, not 90 by 90, so hard-coding 90 creates false zero energies.
+    coords = table[:, :2].copy()
+    coords[np.isclose(coords, -math.pi, atol=1e-8, rtol=0)] = -math.pi
+    phi, i = np.unique(coords[:, 0], return_inverse=True)
+    psi, j = np.unique(coords[:, 1], return_inverse=True)
+    flat = i * len(psi) + j
+    phi, psi = (torch.from_numpy(axis).float() for axis in (phi, psi))
+    angles = torch.cartesian_prod(phi, psi)
+    return EnergyGrid(phi, psi, angles, torch.from_numpy(table[np.argsort(flat), 2].copy()).float())
 
 
 def compute_dihedrals(positions, phi_indices=PHI_INDICES, psi_indices=PSI_INDICES):

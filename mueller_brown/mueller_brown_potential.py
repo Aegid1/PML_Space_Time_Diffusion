@@ -24,7 +24,7 @@ MB_SADDLES = torch.tensor([[-0.822, 0.624],  # between A and C
                            [0.212, 0.293]])  # between C and B
 
 
-def _mueller_brown_terms(x, A, a, b, c, x0, y0):
+def compute_mueller_brown_terms(x, A, a, b, c, x0, y0):
     """
     Helper function to calculate the summands of the Mueller-Brown potential and the differences of the
     coordinates to the centers x0_i, y0_i.
@@ -66,7 +66,7 @@ def mueller_brown_potential(x):
     torch.tensor
         tensor of shape (N,) with the potential energy of each point
     """
-    _, _, summands = _mueller_brown_terms(x, **MB_PARAMS)
+    _, _, summands = compute_mueller_brown_terms(x, **MB_PARAMS)
     return summands.sum(dim=1)
 
 
@@ -84,7 +84,7 @@ def mueller_brown_force(x):
     torch.tensor
         tensor of shape (N, 2) with the force (F_x, F_y) at each point
     """
-    dx, dy, summands = _mueller_brown_terms(x, **MB_PARAMS)
+    dx, dy, summands = compute_mueller_brown_terms(x, **MB_PARAMS)
     a, b, c = MB_PARAMS["a"], MB_PARAMS["b"], MB_PARAMS["c"]
 
     F_x = -(summands * (2 * a[None, :] * dx + b[None, :] * dy)).sum(dim=1)

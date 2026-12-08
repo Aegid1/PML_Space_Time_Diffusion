@@ -7,8 +7,8 @@ from scipy.ndimage import label, maximum_filter
 from scipy.special import logsumexp
 import torch
 
-from pml_model.model import Model
-from pml_model.vp import VP
+from model.model import Model
+from model.vp import VP
 from mueller_brown.mueller_brown_potential import MB_MINIMA, compare_force_with_autograd, mueller_brown_potential
 from simulation.langevin import load_trajectory
 

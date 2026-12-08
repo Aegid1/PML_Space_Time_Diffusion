@@ -31,7 +31,7 @@ def relative_potential_contours(X, Y, kT, levels=15, u_max=100.0):
 
 
 
-def _sample_density(samples, bins, x_range, y_range):
+def compute_sample_density(samples, bins, x_range, y_range):
     counts, x_edges, y_edges = np.histogram2d(*samples.detach().cpu().numpy().T, bins=bins, range=[x_range, y_range])
     area = (x_edges[1] - x_edges[0]) * (y_edges[1] - y_edges[0])
     return counts / (counts.sum() * area), x_edges, y_edges
@@ -42,7 +42,7 @@ def configure_energy_scale(samples, kT, bins=MB_GRID_SIZE, x_range=(-1.8, 1.1), 
     """Recalibrate the MB cap so the analytical U=20 contour reaches darkest red."""
     global ENERGY_MAX
     # Use the same histogram edges and peak density as the equilibrium panels.
-    density, x_edges, y_edges = _sample_density(samples, bins, x_range, y_range)
+    density, x_edges, y_edges = compute_sample_density(samples, bins, x_range, y_range)
     x = torch.from_numpy(.5 * (x_edges[1:] + x_edges[:-1])).double()
     y = torch.from_numpy(.5 * (y_edges[1:] + y_edges[:-1])).double()
     grid_x, grid_y = torch.meshgrid(x, y, indexing="ij")
@@ -60,7 +60,7 @@ def visualize_mueller_brown_equilibrium(samples, start_point, X, Y, kT, bins=MB_
     """Show the MD and analytic Boltzmann relative free energies as a separate pair."""
     fig, axes = plt.subplots(1, 2, figsize=(DOUBLE_COLUMN_WIDTH, FIGURE_HEIGHT), sharex=True, sharey=True, layout="constrained")
     add_panel_headings(fig, ["A  Boltzmann distribution", "B  MD samples"])
-    density, x_edges, y_edges = _sample_density(samples, bins, x_range, y_range)
+    density, x_edges, y_edges = compute_sample_density(samples, bins, x_range, y_range)
     x = torch.from_numpy(0.5 * (x_edges[1:] + x_edges[:-1])).double()
     y = torch.from_numpy(0.5 * (y_edges[1:] + y_edges[:-1])).double()
     grid_x, grid_y = torch.meshgrid(x, y, indexing="ij")
@@ -84,7 +84,7 @@ def visualize_mueller_brown_equilibrium(samples, start_point, X, Y, kT, bins=MB_
 def visualize_density_comparison(samples, generated, X, Y, bins=MB_GRID_SIZE, x_range=(-1.8, 1.1), y_range=(-0.5, 2.0)):
     """Compare the MD and diffusion sample densities."""
     fig, axes = plt.subplots(1, 2, figsize=(DOUBLE_COLUMN_WIDTH, FIGURE_HEIGHT), sharex=True, sharey=True, layout="constrained")
-    histograms = [_sample_density(values, bins, x_range, y_range) for values in [samples, generated]]
+    histograms = [compute_sample_density(values, bins, x_range, y_range) for values in [samples, generated]]
     titles = ["A  MD samples", "B  Diffusion samples"]
     reference = max(d.max() for d, _, _ in histograms)
     add_panel_headings(fig, titles)
@@ -103,7 +103,7 @@ def visualize_density_comparison(samples, generated, X, Y, bins=MB_GRID_SIZE, x_
 
 
 
-def _add_mb_stationary_style(ax, minima, saddles):
+def add_mb_stationary_style(ax, minima, saddles):
     """Use identical marker and annotation conventions on both Figure 1 panels."""
     points = np.vstack([minima, saddles])
     labels = [r"$\mathregular{A}$", r"$\mathregular{B}$", r"$\mathregular{C}$", r"$\mathregular{S}_{\mathregular{AC}}$", r"$\mathregular{S}_{\mathregular{CB}}$"]
@@ -141,7 +141,7 @@ def visualize_mueller_brown_minimum_energy_path(X, Y, path, metadata):
     outline = [path_effects.Stroke(linewidth=2.0, foreground="black"), path_effects.Normal()]
     axes[1].plot(values[:, 0], values[:, 1], color="white", linewidth=1.1, path_effects=outline, zorder=5)
     for ax in axes:
-        _add_mb_stationary_style(ax, minima.numpy(), saddles.numpy())
+        add_mb_stationary_style(ax, minima.numpy(), saddles.numpy())
     return fig
 
 
