@@ -3,7 +3,7 @@ import numpy as np
 import torch
 from scipy.integrate import solve_ivp
 from scipy.optimize import root
-from mueller_brown.mueller_brown_potential import MB_MINIMA, MB_SADDLES, mueller_brown_potential, mueller_brown_force
+from mueller_brown.potential import MB_MINIMA, MB_SADDLES, X_RANGE, Y_RANGE, mueller_brown_potential, mueller_brown_force
 
 
 def make_grid(x_range, y_range, n):
@@ -41,7 +41,7 @@ def boltzmann_probabilities(points, kT):
 
 
 
-def boltzmann_state_fractions(kT, minima=MB_MINIMA, x_range=(-1.8, 1.1), y_range=(-0.5, 2.0), n_grid=400):
+def boltzmann_state_fractions(kT, minima=MB_MINIMA, x_range=X_RANGE, y_range=Y_RANGE, n_grid=400):
     """
     Expected fractions of the metastable states under the Boltzmann distribution, obtained by numerical
     integration on a regular grid. Each grid point is assigned to its nearest minimum, i.e. with the same

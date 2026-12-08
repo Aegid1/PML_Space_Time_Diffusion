@@ -37,8 +37,8 @@ aldp = [
 package = true
 
 [tool.setuptools]
-packages = ["alanine_dipeptide", "model", "mueller_brown", "simulation", "visualization"]
-py-modules = ["figures", "metrics"]
+packages = ["alanine_dipeptide", "diffusion", "milestones", "milestones.milestone1", "milestones.milestone2",
+            "geometry", "mueller_brown", "simulation", "visualization"]
 
 [tool.setuptools.package-data]
 visualization = ["fonts/helvetica/*.ttf"]

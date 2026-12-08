@@ -1,7 +1,31 @@
-# Milestone 2
+## Structure
 
-## Setup
+```
+diffusion/          schedules, SDE helpers, both models, both training loops, HDF5 dataset
+geometry/           Milestone 2: spline, curve energy and geodesics, transition paths, reference denoisers, plots
+mueller_brown/      potential, analysis (grid, Boltzmann, MEP), metrics, data generation, plots
+alanine_dipeptide/  data, download, energy surrogate and Langevin sampling, rendering, plots
+simulation/         underdamped Langevin (BAOAB) and trajectory I/O
+visualization/      report style: fonts, sizes, colormap, panel headings, colorbars, save
+milestones/         entry points only: what each milestone adds
+  milestone1/       mueller_brown.py (data, model, metrics, figures), alanine_dipeptide.py (overview figure)
+  milestone2/       alanine_dipeptide.py (surrogate + denoiser), geodesics.py (compute), report_figures.py (plot)
+tests/              checks without data (Gaussian curve energy, schedule inverses, Tweedie adapter)
+```
 
+## Reproduce results
+
+Every milestone is one command.
+
+```sh
+python -m experiments milestone1            # -> results/milestone1/{metrics.json, figures/}
+python -m experiments milestone2            # -> results/milestone2/{geometry/, alanine/, geodesics.pt, figures/, figures/numbers.txt}
+```
+
+Milestone 2 uses the Müller–Brown model of Milestone 1 and trains it first if `data/mueller_brown/model.pt` is missing.
+The alanine trajectory (BGMol) and the energy grid `final_frame.dat` are downloaded on first use.
+
+### On the cluster (apptainer)
 **Get GPU session:**
 ```bash
 srun --partition=gpu-teaching-2h --gpus-per-node=1 --ntasks-per-node=2 --mem=8GB --pty bash

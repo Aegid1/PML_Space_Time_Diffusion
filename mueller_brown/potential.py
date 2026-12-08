@@ -20,6 +20,8 @@ MB_MINIMA = torch.tensor([[-0.558, 1.442],   # A: upper left, global minimum
                           [0.623, 0.028],    # B: lower right
                           [-0.050, 0.467]])  # C: middle
 MB_STATE_NAMES = ["Minimum A", "Minimum B", "Minimum C"]
+X_RANGE = (-1.8, 1.1)                        # plotting / evaluation domain used in all reports
+Y_RANGE = (-0.5, 2.0)
 MB_SADDLES = torch.tensor([[-0.822, 0.624],  # between A and C
                            [0.212, 0.293]])  # between C and B
 

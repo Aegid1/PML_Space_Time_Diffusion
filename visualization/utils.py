@@ -144,3 +144,14 @@ def setup_plotting():
     register_fonts()
     import_scientific_palette()
     setup_plotting_style()
+
+
+def save(fig, path):
+    """Save as PDF and PNG with the report settings and close the figure."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.canvas.draw()   # resolve constrained layout, colorbar locators and heading alignment
+    for suffix in FORMATS:
+        fig.savefig(path.with_suffix("." + suffix), dpi=DPI, bbox_inches="tight", pad_inches=PAD_INCHES)
+    plt.close(fig)
+    print(f"Saved {path.with_suffix('.pdf')}")

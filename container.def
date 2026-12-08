@@ -16,3 +16,7 @@ From: ubuntu:24.04
 	export UV_CACHE_DIR=/uv_cache
 	export UV_PROJECT_ENVIRONMENT=/uv_venv
 
+
+%runscript
+	# apptainer run --writable container.sif milestone1|milestone2 [--quick] [--force]   (from the repository root)
+	exec uv run --frozen --extra aldp -- python -m milestones "$@"

@@ -6,8 +6,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from model.model import mod_pi
-from model.vp import euler_maruyama_step
+from diffusion.denoiser import mod_pi
+from diffusion.sde import euler_maruyama_step
 
 wrap_angles = mod_pi
 

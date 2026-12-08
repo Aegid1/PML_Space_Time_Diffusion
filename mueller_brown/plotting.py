@@ -6,8 +6,8 @@ import torch
 from matplotlib.colors import Normalize
 from matplotlib.ticker import MaxNLocator, PercentFormatter
 from visualization.utils import DOUBLE_COLUMN_WIDTH, ENERGY_CMAP, ENERGY_MAX, FIGURE_HEIGHT, add_energy_colorbar, add_panel_headings, relative_free_energy
-from mueller_brown.mueller_brown_analysis import evaluate_on_grid, vp_coefficients, boltzmann_probabilities, grid_to_points
-from mueller_brown.mueller_brown_potential import mueller_brown_potential, MB_MINIMA, MB_STATE_NAMES
+from mueller_brown.analysis import evaluate_on_grid, vp_coefficients, boltzmann_probabilities, grid_to_points
+from mueller_brown.potential import MB_MINIMA, MB_STATE_NAMES, X_RANGE, Y_RANGE, mueller_brown_potential
 
 MB_GRID_SIZE = 60
 MB_ENERGY_TICKS = (0, 2, 4, 6, 8)
@@ -38,7 +38,7 @@ def compute_sample_density(samples, bins, x_range, y_range):
 
 
 
-def configure_energy_scale(samples, kT, bins=MB_GRID_SIZE, x_range=(-1.8, 1.1), y_range=(-0.5, 2.0)):
+def configure_energy_scale(samples, kT, bins=MB_GRID_SIZE, x_range=X_RANGE, y_range=Y_RANGE):
     """Recalibrate the MB cap so the analytical U=20 contour reaches darkest red."""
     global ENERGY_MAX
     # Use the same histogram edges and peak density as the equilibrium panels.
@@ -56,7 +56,7 @@ def configure_energy_scale(samples, kT, bins=MB_GRID_SIZE, x_range=(-1.8, 1.1), 
 
 
 
-def visualize_mueller_brown_equilibrium(samples, start_point, X, Y, kT, bins=MB_GRID_SIZE, x_range=(-1.8, 1.1), y_range=(-0.5, 2.0)):
+def visualize_mueller_brown_equilibrium(samples, start_point, X, Y, kT, bins=MB_GRID_SIZE, x_range=X_RANGE, y_range=Y_RANGE):
     """Show the MD and analytic Boltzmann relative free energies as a separate pair."""
     fig, axes = plt.subplots(1, 2, figsize=(DOUBLE_COLUMN_WIDTH, FIGURE_HEIGHT), sharex=True, sharey=True, layout="constrained")
     add_panel_headings(fig, ["A  Boltzmann distribution", "B  MD samples"])
@@ -81,7 +81,7 @@ def visualize_mueller_brown_equilibrium(samples, start_point, X, Y, kT, bins=MB_
 
 
 
-def visualize_density_comparison(samples, generated, X, Y, bins=MB_GRID_SIZE, x_range=(-1.8, 1.1), y_range=(-0.5, 2.0)):
+def visualize_density_comparison(samples, generated, X, Y, bins=MB_GRID_SIZE, x_range=X_RANGE, y_range=Y_RANGE):
     """Compare the MD and diffusion sample densities."""
     fig, axes = plt.subplots(1, 2, figsize=(DOUBLE_COLUMN_WIDTH, FIGURE_HEIGHT), sharex=True, sharey=True, layout="constrained")
     histograms = [compute_sample_density(values, bins, x_range, y_range) for values in [samples, generated]]
@@ -241,7 +241,7 @@ def visualize_energy_landscapes(x, y, energies, vp, timesteps, modes=None, n_col
 
 
 
-def visualize_md_sampling_diagnostics(samples, states, fractions, dt, expected_state_fractions, first_step=0, save_every=1, x_range=(-1.8, 1.1), y_range=(-0.5, 2.0)):
+def visualize_md_sampling_diagnostics(samples, states, fractions, dt, expected_state_fractions, first_step=0, save_every=1, x_range=X_RANGE, y_range=Y_RANGE):
     """Show nearest-minimum MD assignments and running populations in two stacked rows."""
     fig = plt.figure(figsize=(DOUBLE_COLUMN_WIDTH, 2 * FIGURE_HEIGHT), layout="constrained")
     top, bottom = fig.subfigures(2, 1, height_ratios=(1, 1), hspace=0)

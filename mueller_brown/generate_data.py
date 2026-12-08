@@ -6,7 +6,7 @@ from pathlib import Path
 import h5py
 import torch
 
-from mueller_brown.mueller_brown_potential import mueller_brown_force
+from mueller_brown.potential import mueller_brown_force
 from simulation.langevin import LangevinConfig, langevin_integrator, save_trajectory
 
 

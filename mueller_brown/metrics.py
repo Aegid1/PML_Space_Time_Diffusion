@@ -1,22 +1,15 @@
-"""Distribution and energy metrics used in the Müller--Brown report."""
-import json
-from pathlib import Path
-
+"""Distribution and energy metrics for Müller–Brown (Milestone 1 tables, Milestone 2 errors along geodesics)."""
 import numpy as np
 from scipy.ndimage import label, maximum_filter
 from scipy.special import logsumexp
 import torch
 
-from model.model import Model
-from model.vp import VP
-from mueller_brown.mueller_brown_potential import MB_MINIMA, compare_force_with_autograd, mueller_brown_potential
-from simulation.langevin import load_trajectory
+from diffusion.schedules import VP
+from mueller_brown.potential import MB_MINIMA, X_RANGE, Y_RANGE, compare_force_with_autograd, mueller_brown_potential
 
 
 KT = 23.0
 BINS = 60
-X_RANGE = (-1.8, 1.1)
-Y_RANGE = (-0.5, 2.0)
 SOURCE_RANGES = ((-4.0, 3.0), (-3.0, 4.0))
 ENERGY_PMF_TIMES = (0.0, 0.02, 0.04, 0.10, 0.40, 1.0)
 
@@ -162,17 +155,19 @@ def density_modes(density, x, y, maximum_relative_energy=10.0):
     return sorted(modes, key=lambda mode: mode["relative_energy"])
 
 
-if __name__ == "__main__":
-    torch.set_num_threads(1)
-    root = Path(__file__).resolve().parent
-    data_dir = root / "data" / "mueller_brown"
-    output = root / "results"
-    output.mkdir(parents=True, exist_ok=True)
-    model = Model(dim=2, hidden_dim=92, n_layers=3)
-    model.load_state_dict(torch.load(data_dir / "model.pt", map_location="cpu", weights_only=True))
-    model.eval()
-    samples, _, _, _, _ = load_trajectory(data_dir / "traj0.h5")
-    generated = torch.from_numpy(np.load(data_dir / "figure_generated_samples.npy"))
-    results = evaluate(samples, generated, model)
-    (output / "metrics.json").write_text(json.dumps(results, indent=2) + "\n")
-    print(json.dumps(results, indent=2))
+def free_energy_error_along(model, geo, vp, source=None, bins=BINS):
+    """
+    Pointwise PMF error at the points (x_s, t_s) of a geodesic, in kT (Milestone 2):
+        dF(s) = log p_t(x_s) - log q_theta,t(x_s),
+    analytic noised density (reference_density) vs. learned exp(-E_theta) (learned_energy), both normalized on the
+    Milestone-1 grid. dF > 0: learned landscape too high there, dF < 0: too low. geo: dict with xy (N, 2), t (N,).
+    """
+    source = boltzmann_quadrature() if source is None else source
+    x, y = ((e[1:] + e[:-1]) / 2 for e in (np.linspace(*r, bins + 1) for r in (X_RANGE, Y_RANGE)))
+    errors = []
+    for (px, py), t in zip(np.asarray(geo["xy"]), np.asarray(geo["t"])):
+        px, py, t = np.array([px]), np.array([py]), float(t)
+        log_p = -reference_density(px, py, *source[:4], t, vp)[1].item() - logsumexp(-reference_density(x, y, *source[:4], t, vp)[1])
+        log_q = -learned_energy(model, px, py, t).item() - logsumexp(-learned_energy(model, x, y, t))
+        errors.append(log_p - log_q)
+    return np.array(errors)
