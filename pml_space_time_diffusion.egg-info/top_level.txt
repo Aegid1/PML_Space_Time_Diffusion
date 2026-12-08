@@ -1,7 +1,0 @@
-alanine_dipeptide
-figures
-metrics
-mueller_brown
-pml_model
-simulation
-visualization
