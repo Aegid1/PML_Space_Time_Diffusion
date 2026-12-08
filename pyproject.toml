@@ -39,7 +39,7 @@ package = true
 [tool.setuptools]
 packages = ["alanine_dipeptide", "pml_model", "mueller_brown", "simulation", "visualization"]
 py-modules = ["figures", "metrics"]
-package-dir = { "" = ".", "pml_model" = "model" }
+package-dir = { "" = "." }
 
 [tool.setuptools.package-data]
 visualization = ["fonts/helvetica/*.ttf"]

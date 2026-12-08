@@ -1,11 +1,10 @@
 from pathlib import Path
-
 import numpy as np
 import torch
 from tqdm import tqdm
 from torch.optim import AdamW
 from torch.utils.data import DataLoader
-from pml_model.data import DATA_DIR, HDF5Dataset, load_datasets
+from pml_model.data import HDF5Dataset
 from pml_model.model import Model
 from pml_model.vp import VP
 
@@ -37,20 +36,6 @@ def diffusion_loss_fn(batch, ts, model):
     score = model(x_t, ts)
     e = errors(noise, score, std)
     return torch.mean(e**2)
-
-
-def load_data(dataset="aldp", transformation=None, n_train=None, n_test=None, root=DATA_DIR):
-    """Return lazy training and test generators."""
-    train_data, test_data = load_datasets(dataset, transformation, n_train, n_test, root, validation_transformation=transformation)
-
-    def generate(data):
-        try:
-            for index in range(len(data)):
-                yield data[index]
-        finally:
-            data.close()
-
-    return generate(train_data), generate(test_data)
 
 
 def train_loop(data, loss_fn, epochs, BS, model, optimizer, validation_data=None):

@@ -14,6 +14,23 @@ ENERGY_CMAP = "turbo"
 ENERGY_MAX = 8.332745259195112
 COLORBAR_WIDTH = 0.08
 
+# figure style configuration
+DPI = 300
+FORMATS = ("pdf", "png")
+PAD_INCHES = 0.01
+
+# Constrained layout paddings (as in save_figure)
+W_PAD = 0.08
+H_PAD = 0.04
+
+
+def new_figure(height=FIGURE_HEIGHT, width=DOUBLE_COLUMN_WIDTH):
+    """Figure with the report's width, constrained layout and paddings."""
+    setup_plotting()
+    fig = plt.figure(figsize=(width, height), layout="constrained")
+    fig.get_layout_engine().set(w_pad=W_PAD, h_pad=H_PAD)
+    return fig
+
 
 def add_panel_headings(fig, titles):
     """Align panel headings to group margins using the Figure 3 convention."""

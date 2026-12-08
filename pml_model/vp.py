@@ -1,7 +1,6 @@
 import torch
 
 
-
 def get_linear_beta_function(beta_min: float, beta_max: float):
     """
     Returns:
@@ -51,3 +50,7 @@ class VP:
         drift, diffusion = self.sde(x, t)
         drift = -drift + diffusion.reshape(-1, *([1] * (x.ndim - 1))) ** 2 * score
         return drift, diffusion
+
+    def noise_schedule(self, t):
+        """alpha_t, sigma_t of the marginal x_t = alpha_t x_0 + sigma_t eps, shapes like t."""
+        return torch.exp(self.log_mean_coeff(t)), self.std(t)
