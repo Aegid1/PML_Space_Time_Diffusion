@@ -506,7 +506,7 @@ def plot_denoiser_comparison(
     output.mkdir(parents=True, exist_ok=True)
 
     fig3a, axes3a = create_panels(
-        ["Reference", "Baseline (Karczewski et al., 2026)", "EDM (Ours)"],
+        ["Training data", "Baseline (Karczewski et al., 2026)", "EDM (Ours)"],
         "A  Ramachandran plots",
         colorbars=(2,),
     )
@@ -569,8 +569,8 @@ def plot_denoiser_comparison(
     save_figure(fig3bc, output / "alanine_denoiser.pdf")
 
 
-def plot_gaussian_geometry(estimates, curve, exact_t, exact_energy, path):
-    """Plot Gaussian estimator convergence, geodesic noise profile, and optimization curve."""
+def plot_gaussian_geometry(estimates, curve, exact_curve, exact_energy, path):
+    """Plot Gaussian estimator convergence, geodesic in spacetime or time, and optimization curve."""
     fig, axes = create_panels(["Estimator convergence", "Gaussian geodesic", "Curve optimization"], "Gaussian validation")
     counts = np.array([row[0] for row in estimates], dtype=float)
     errors = np.array([row[2] for row in estimates], dtype=float)
@@ -582,15 +582,29 @@ def plot_gaussian_geometry(estimates, curve, exact_t, exact_energy, path):
     axes[0].legend(frameon=False)
 
     pts = curve.points.detach().cpu().numpy()
-    s = np.linspace(0.0, 1.0, len(pts))
-    axes[1].axhline(float(pts[0, 2]), color="0.35", linestyle=":", label="Straight init")
-    axes[1].plot(s, pts[:, 2], label="Spline")
-    axes[1].plot(s, np.asarray(exact_t.detach().cpu()), "--", color="#EF7175", label="Exact hyperbolic")
-    axes[1].set(xlabel=r"Curve parameter $s$", ylabel=r"VP time $t$")
-    axes[1].legend(frameon=False)
+    exact = np.asarray(exact_curve.detach().cpu())
+    if pts.shape[1] == 2 and exact.ndim == 2:
+        t_min = float(pts[0, 1])
+        t_max = float(max(pts[:, 1].max(), exact[:, 1].max()))
+        t_span = t_max - t_min
+        x_lo, x_hi = t_min - 0.12 * t_span, t_max + 0.16 * t_span
+        y_lo, y_hi = -1.15, 1.15
+        axes[1].plot([pts[0, 1], pts[-1, 1]], [pts[0, 0], pts[-1, 0]], color="0.35", linestyle=":", label="Straight init")
+        axes[1].plot(pts[:, 1], pts[:, 0], label="Spline")
+        axes[1].plot(exact[:, 1], exact[:, 0], "--", color="#EF7175", label="Exact")
+        axes[1].set(xlim=(x_lo, x_hi), ylim=(y_lo, y_hi), xlabel=r"Time $t$", ylabel=r"Position $x_t$")
+        axes[1].legend(loc="center left", bbox_to_anchor=(0.13, 0.5), frameon=False)
+    else:
+        s = np.linspace(0.0, 1.0, len(pts))
+        t_exact = exact[:, -1] if exact.ndim == 2 else exact
+        axes[1].axhline(float(pts[0, -1]), color="0.35", linestyle=":", label="Straight init")
+        axes[1].plot(s, pts[:, -1], label="Spline")
+        axes[1].plot(s, t_exact, "--", color="#EF7175", label="Exact")
+        axes[1].set(xlabel=r"Curve parameter $s$", ylabel=r"Time $t$")
+        axes[1].legend(frameon=False)
 
     axes[2].plot(np.arange(len(curve.energies)), curve.energies, label="Spline")
-    axes[2].axhline(exact_energy, color="#EF7175", linestyle="--", label="Exact hyperbolic")
+    axes[2].axhline(exact_energy, color="#EF7175", linestyle="--", label="Exact")
     axes[2].set(xlabel="Optimizer step", ylabel="Estimated curve energy")
     axes[2].legend(frameon=False)
     save_figure(fig, path)

@@ -273,13 +273,14 @@ class StandardGaussianDenoiser(nn.Module):
 
 
 def gaussian_curve_check():
-    """Compare discrete curve energies along a straight line with the analytic Gaussian Fisher metric."""
+    """Compare discrete curve energies along a 1D straight chord with the analytic Gaussian Fisher metric."""
     denoiser = StandardGaussianDenoiser()
     vp = denoiser.vp
     dtype = torch.float64
-    start = torch.tensor([-0.8, 0.25], dtype=dtype)
-    displacement = torch.tensor([1.5, 0.3], dtype=dtype)
+    start = torch.tensor([-1.0], dtype=dtype)
+    displacement = torch.tensor([2.0], dtype=dtype)
     t0, delta_t = 0.25, 0.5
+    dim = len(start)
 
     def exact_integrand(s):
         t = torch.tensor(t0 + delta_t * s, dtype=dtype)
@@ -288,7 +289,7 @@ def gaussian_curve_check():
         # Gaussian Fisher metric in (posterior mean, isotropic variance).
         dmean = alpha * (displacement - 0.5 * vp.beta(t) * delta_t * (start + s * displacement))
         dvar = vp.beta(t) * delta_t * alpha.square()
-        return (0.5 * (dmean.square().sum() / var + (dvar / var).square())).item()
+        return (0.5 * (dmean.square().sum() / var + 0.5 * dim * (dvar / var).square())).item()
 
     exact = quad(exact_integrand, 0, 1, epsabs=1e-12)[0]
     results = []
@@ -300,27 +301,45 @@ def gaussian_curve_check():
     return exact, results
 
 
-def exact_gaussian_geodesic(z_a, z_b, n_points=128, vp=None):
-    """Exact Poincaré-half-space geodesic t(s) and energy for N(0,I) with equal endpoint times."""
+def exact_gaussian_geodesic_curve(z_a, z_b, n_points=128, vp=None):
+    """Exact Poincaré-half-space geodesic (x_t(s), t(s)) and energy for N(0,I) with equal endpoint times."""
     vp = VP() if vp is None else vp
     t0 = z_a[-1]
     alpha_0 = vp.log_mean_coeff(t0).exp()
     sigma_0 = vp.variance(t0).sqrt()
-    dm = alpha_0 * (z_b[:-1] - z_a[:-1])
-    dim = len(dm)
-    du_sq = dm.square().sum() / (2 * dim)
+    x_a, x_b = z_a[:-1], z_b[:-1]
+    dim = len(x_a)
+    u_a = alpha_0 * x_a / math.sqrt(2 * dim)
+    u_b = alpha_0 * x_b / math.sqrt(2 * dim)
+    du = u_b - u_a
+    du_sq = du.square().sum()
     d_h = torch.acosh(1.0 + du_sq / (2.0 * sigma_0.square()))
     radius = torch.sqrt(sigma_0.square() + du_sq / 4.0)
     s = torch.linspace(0, 1, n_points, dtype=z_a.dtype, device=z_a.device)
-    sigma_s = radius / torch.cosh((s - 0.5) * d_h)
+    theta = (s - 0.5) * d_h
+    sigma_s = radius / torch.cosh(theta)
+    alpha_s = torch.sqrt(1.0 - sigma_s.square())
+    u_mid = 0.5 * (u_a + u_b)
+    if float(du_sq) > 0.0:
+        u_dir = du / du.norm()
+        u_s = u_mid[None, :] + (radius * torch.tanh(theta))[:, None] * u_dir[None, :]
+    else:
+        u_s = u_mid[None, :].expand(n_points, dim)
+    x_exact = math.sqrt(2 * dim) * u_s / alpha_s[:, None]
     integral_beta = -torch.log1p(-sigma_s.square())
     delta_beta = vp.beta_max - vp.beta_min
     t_exact = (-vp.beta_min + torch.sqrt(vp.beta_min**2 + 2.0 * delta_beta * integral_beta)) / delta_beta
-    return t_exact, float(dim * d_h.square())
+    return torch.cat((x_exact, t_exact[:, None]), dim=-1), float(dim * d_h.square())
+
+
+def exact_gaussian_geodesic(z_a, z_b, n_points=128, vp=None):
+    """Exact Poincaré-half-space geodesic t(s) and energy for N(0,I) with equal endpoint times."""
+    z_exact, energy = exact_gaussian_geodesic_curve(z_a, z_b, n_points=n_points, vp=vp)
+    return z_exact[:, -1], energy
 
 
 def run_geometry(output):
-    """Check curve energy against a Gaussian and time one spline optimization."""
+    """Check curve energy against a 1D standard Gaussian and time one spline optimization."""
     from alanine_dipeptide.plotting import plot_gaussian_geometry
 
     torch.set_num_threads(1)
@@ -329,15 +348,15 @@ def run_geometry(output):
     exact, estimates = gaussian_curve_check()
 
     denoiser = StandardGaussianDenoiser()
-    z_a = torch.tensor([-0.8, 0.25, 0.25], dtype=torch.float64)
-    z_b = torch.tensor([0.7, 0.55, 0.25], dtype=torch.float64)
+    z_a = torch.tensor([-1.0, 0.25], dtype=torch.float64)
+    z_b = torch.tensor([1.0, 0.25], dtype=torch.float64)
     # Initialize the optimizer before timing the full run.
-    compute_geodesic(denoiser, z_a, z_b, n_points=128, n_controls=10, n_iter=1, lr=0.1)
+    compute_geodesic(denoiser, z_a, z_b, n_points=128, n_controls=10, n_iter=1, lr=0.15)
     start = perf_counter()
-    curve = compute_geodesic(denoiser, z_a, z_b, n_points=128, n_controls=10, n_iter=150, lr=0.1)
+    curve = compute_geodesic(denoiser, z_a, z_b, n_points=128, n_controls=10, n_iter=800, lr=0.15)
     elapsed = perf_counter() - start
-    exact_t, exact_geodesic_energy = exact_gaussian_geodesic(z_a, z_b, n_points=128)
-    plot_gaussian_geometry(estimates, curve, exact_t, exact_geodesic_energy, output / "gaussian_geometry.pdf")
+    exact_curve, exact_geodesic_energy = exact_gaussian_geodesic_curve(z_a, z_b, n_points=128)
+    plot_gaussian_geometry(estimates, curve, exact_curve, exact_geodesic_energy, output / "gaussian_geometry.pdf")
 
     with (output / "gaussian_geometry.txt").open("w") as file:
         print(f"Exact Gaussian energy: {exact:.12g}", file=file)
@@ -346,7 +365,7 @@ def run_geometry(output):
             print(f"{points}, {estimate:.12g}, {error:.12g}", file=file)
         print(f"Spline energy (initial, best): {curve.energies[0]:.12g}, {curve.energies[curve.best_iteration]:.12g}", file=file)
         print(f"Exact hyperbolic geodesic energy: {exact_geodesic_energy:.12g}", file=file)
-        print(f"Peak time (spline, exact): {curve.points[:, -1].max().item():.12g}, {exact_t.max().item():.12g}", file=file)
+        print(f"Peak time (spline, exact): {curve.points[:, -1].max().item():.12g}, {exact_curve[:, -1].max().item():.12g}", file=file)
         print(f"Milliseconds per update: {elapsed * 1000 / (len(curve.energies) - 1):.3f}", file=file)
     print(f"Gaussian energy at 128 points: relative error {estimates[-1][2]:.3g}.", flush=True)
 

@@ -30,8 +30,8 @@ from alanine_dipeptide.potential import (
 from alanine_dipeptide.prepare import download_aldp
 from alanine_dipeptide.rendering import render_conformers
 from metrics import probability_metrics
-from model.model import Denoiser, EDMDenoiser
-from model.train import train_edm, train_loop, weighted_denoising_error
+from model.model import Denoiser
+from model.train import edm_denoising_error, train_loop, weighted_denoising_error
 from visualization.utils import setup_plotting
 
 VACUUM_STATE_CENTERS = {
@@ -71,7 +71,7 @@ def run_alanine(
     output,
     *,
     seed=42,
-    sample_steps=250,
+    sample_steps=1000,
     epochs=200,
     num_samples=None,
     kT=RT_300K,
@@ -163,16 +163,29 @@ def run_alanine(
     torch.manual_seed(seed)
     baseline = Denoiser()
     baseline_optimizer = torch.optim.AdamW(baseline.parameters(), lr=1e-3)
+    baseline_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(baseline_optimizer, T_max=epochs)
     baseline_history = train_loop(
-        train, weighted_denoising_error, epochs=epochs, BS=1024, model=baseline, optimizer=baseline_optimizer, seed=seed + 2
+        train, weighted_denoising_error, epochs=epochs, BS=1024, model=baseline, optimizer=baseline_optimizer, seed=seed + 2, scheduler=baseline_scheduler
     )
     n_generated = len(train) if num_samples is None else num_samples
     generated_baseline = baseline.sample(n_generated, sample_steps, seed=seed + 3, batch_size=20480).cpu()
     baseline_schedule = baseline.noise_schedule.histogram()
 
     torch.manual_seed(seed)
-    edm = EDMDenoiser(dim=2, coord_scale=2.0, sigma_data=float(train.std().item()))
-    edm_history = train_edm(train, edm, epochs=epochs, batch_size=1024, lr=2e-3, seed=seed + 2)
+    edm = Denoiser(sigma_data=float(train.std().item()))
+    edm_optimizer = torch.optim.AdamW(edm.parameters(), lr=1e-3)
+    edm_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(edm_optimizer, T_max=epochs)
+    edm_history = train_loop(
+        train,
+        edm_denoising_error,
+        epochs=epochs,
+        BS=1024,
+        model=edm,
+        optimizer=edm_optimizer,
+        seed=seed + 2,
+        adaptive_schedule=False,
+        scheduler=edm_scheduler,
+    )
     generated_edm = edm.sample(n_generated, sample_steps, seed=seed + 3, batch_size=20480).cpu()
 
     torch.save(baseline.state_dict(), output / "denoiser_baseline.pt")
