@@ -7,6 +7,10 @@ import torch
 from diffusion.schedules import VP
 from mueller_brown.potential import MB_MINIMA, X_RANGE, Y_RANGE, compare_force_with_autograd, mueller_brown_potential
 
+from model.model import Model
+from mueller_brown.mueller_brown_potential import MB_MINIMA, compare_force_with_autograd, mueller_brown_potential
+from simulation.langevin import load_trajectory
+
 
 KT = 23.0
 BINS = 60
@@ -171,3 +175,21 @@ def free_energy_error_along(model, geo, vp, source=None, bins=BINS):
         log_q = -learned_energy(model, px, py, t).item() - logsumexp(-learned_energy(model, x, y, t))
         errors.append(log_p - log_q)
     return np.array(errors)
+
+
+if __name__ == "__main__":
+    from model.model import Model
+
+    torch.set_num_threads(1)
+    root = Path(__file__).resolve().parent
+    data_dir = root / "data" / "mueller_brown"
+    output = root / "results"
+    output.mkdir(parents=True, exist_ok=True)
+    model = Model(dim=2, hidden_dim=92, n_layers=3)
+    model.load_state_dict(torch.load(data_dir / "model.pt", map_location="cpu", weights_only=True))
+    model.eval()
+    samples, _, _, _, _ = load_trajectory(data_dir / "traj0.h5")
+    generated = torch.from_numpy(np.load(data_dir / "figure_generated_samples.npy"))
+    results = evaluate(samples, generated, model)
+    (output / "metrics.json").write_text(json.dumps(results, indent=2) + "\n")
+    print(json.dumps(results, indent=2))

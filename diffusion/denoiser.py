@@ -1,6 +1,6 @@
-"""VP denoiser architecture and adaptive log-SNR proposal for dihedral angles.
+"""VP denoiser architecture (baseline and EDM-preconditioned) and adaptive log-SNR proposal for dihedral angles.
 
-Reuses mod_pi, SinusoidalEmbedding, Block, and ImportanceSampler from
+Reuses mod_pi, SinusoidalEmbedding, Block, and AdaptiveLogSNRSampler adapted from
 rafalkarczewski/spacetime-geometry@1cbc54f alongside DDPM helpers from
 noegroup/ScoreMD@149b1ec (via diffusion.sde).
 """
@@ -115,7 +115,11 @@ class AdaptiveLogSNRSampler(nn.Module):
 
 
 class Denoiser(nn.Module):
-    """Predict the Euclidean posterior mean of canonical clean angles, E[x0 | x_t]."""
+    """Predict the Euclidean posterior mean of canonical clean angles, E[x0 | x_t].
+
+    When ``sigma_data`` is provided, applies EDM preconditioning around the
+    backbone: ``D_theta(x, lam) = c_skip * x + c_out * F_theta(c_in * x, lam)``.
+    """
 
     def __init__(
         self,
@@ -124,11 +128,13 @@ class Denoiser(nn.Module):
         emb_size=128,
         lambda_min=-12.0,
         lambda_max=12.0,
+        sigma_data=None,
     ):
-        """Convention: ``hidden_size >= 1``, ``hidden_layers >= 0``, and even ``emb_size >= 4``."""
+        """Convention: ``hidden_size >= 1``, ``hidden_layers >= 0``, even ``emb_size >= 4``, and positive ``sigma_data`` when set."""
         super().__init__()
         self.lambda_min = lambda_min
         self.lambda_max = lambda_max
+        self.sigma_data = None if sigma_data is None else float(sigma_data)
         self.noise_schedule = AdaptiveLogSNRSampler(lambda_min, lambda_max)
         # Match spacetime-geometry MLP(128, 3, 128): two angle SinusoidalEmbeddings + noise embedding.
         self.angle_embedding = SinusoidalEmbedding(emb_size, scale=25.0)
@@ -141,7 +147,7 @@ class Denoiser(nn.Module):
         )
 
     def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs):
-        # Remap pre-refactor keys (loss_ema, _ResidualBlock.linear) to upstream names.
+        # Remap pre-refactor keys (loss_ema, _ResidualBlock.linear, and EDM checkpoints without noise_schedule).
         old_ema = f"{prefix}noise_schedule.loss_ema"
         new_ema = f"{prefix}noise_schedule.p"
         if old_ema in state_dict and new_ema not in state_dict:
@@ -152,37 +158,65 @@ class Denoiser(nn.Module):
                 new_key = key.replace(".linear.", ".ff.", 1)
                 if new_key not in state_dict:
                     state_dict[new_key] = state_dict.pop(key)
+        if self.sigma_data is not None:
+            for buf in ("p", "bin_edges"):
+                key = f"{prefix}noise_schedule.{buf}"
+                if key not in state_dict:
+                    state_dict[key] = getattr(self.noise_schedule, buf).clone()
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )
 
-    def forward(self, x, lam):
-        """Evaluate on noisy angles ``x`` of shape (N, 2) and log-SNR ``lam`` of shape (N,)."""
+    def scalings(self, lam):
+        """Return EDM input, skip, and output preconditioning factors."""
+        if self.sigma_data is None:
+            raise ValueError("EDM scalings require sigma_data to be set.")
+        alpha, sigma = alpha_sigma(lam)
+        sd2 = self.sigma_data**2
+        denom_sq = alpha.square() * sd2 + sigma.square()
+        denom = denom_sq.sqrt()
+        return 1.0 / denom, alpha * sd2 / denom_sq, sigma * self.sigma_data / denom
+
+    def raw_net(self, x, lam):
+        """Evaluate the unpreconditioned backbone network F_theta."""
         lam = lam.reshape(-1).expand(len(x))  # (N,)
         angles = self.angle_embedding(x).flatten(1)  # (N, 2 * emb_size)
         noise = self.noise_embedding(lam)
         return self.mlp(torch.cat((angles, noise), dim=-1))
 
+    def forward(self, x, lam):
+        """Evaluate on noisy angles ``x`` of shape (N, 2) and log-SNR ``lam`` of shape (N,)."""
+        if self.sigma_data is None:
+            return self.raw_net(x, lam)
+        lam_flat = lam.reshape(-1).expand(len(x))
+        c_in, c_skip, c_out = self.scalings(lam_flat)
+        f_out = self.raw_net(c_in[:, None] * x, lam_flat)
+        return c_skip[:, None] * x + c_out[:, None] * f_out
+
     @torch.no_grad()
-    def sample(self, num_samples, num_steps, seed=42, wrap=True):
+    def sample(self, num_samples, num_steps, seed=42, wrap=True, batch_size=None):
         """Ancestral VP sampler using learned clean means and uniform log-SNR steps.
 
         Convention: ``num_samples >= 1`` and ``num_steps >= 1``.
         """
         p = next(self.parameters())
         generator = torch.Generator(device=p.device).manual_seed(seed)
-        x = torch.randn((num_samples, 2), device=p.device, dtype=p.dtype, generator=generator)
         lam = torch.linspace(self.lambda_min, self.lambda_max, num_steps + 1, device=p.device, dtype=p.dtype)
         log_alpha = 0.5 * torch.nn.functional.logsigmoid(lam)
         variance = torch.sigmoid(-lam)
+        step_batch = num_samples if batch_size is None else batch_size
 
-        for i in range(num_steps):
-            x0 = self(x, lam[i])
-            mean, std = ddpm_posterior(x, x0, log_alpha[i], variance[i], log_alpha[i + 1], variance[i + 1])
-            x, _, _ = gaussian_perturbation(mean, std, generator=generator)
-
-        x = self(x, lam[-1])
-        return mod_pi(x) if wrap else x
+        outputs = []
+        for start in range(0, num_samples, step_batch):
+            count = min(step_batch, num_samples - start)
+            x = torch.randn((count, 2), device=p.device, dtype=p.dtype, generator=generator)
+            for i in range(num_steps):
+                x0 = self(x, lam[i])
+                mean, std = ddpm_posterior(x, x0, log_alpha[i], variance[i], log_alpha[i + 1], variance[i + 1])
+                x, _, _ = gaussian_perturbation(mean, std, generator=generator)
+            x = self(x, lam[-1])
+            outputs.append(mod_pi(x) if wrap else x)
+        return torch.cat(outputs, dim=0)
 
 
 def load_denoiser(path, device="cpu"):
