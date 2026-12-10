@@ -1,6 +1,5 @@
 """Cubic spline with fixed endpoints, used to parameterize spacetime curves."""
 from typing import Optional
-
 import torch
 from torch import nn
 

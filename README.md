@@ -10,7 +10,6 @@ visualization/      report style: fonts, sizes, colormap, panel headings, colorb
 milestones/         entry points only: what each milestone adds
   milestone1/       mueller_brown.py (data, model, metrics, figures), alanine_dipeptide.py (overview figure)
   milestone2/       alanine_dipeptide.py (surrogate + denoiser), geodesics.py (compute), report_figures.py (plot)
-tests/              checks without data (Gaussian curve energy, schedule inverses, Tweedie adapter)
 ```
 
 ## Reproduce results
@@ -18,8 +17,8 @@ tests/              checks without data (Gaussian curve energy, schedule inverse
 Every milestone is one command.
 
 ```sh
-python -m experiments milestone1            # -> results/milestone1/{metrics.json, figures/}
-python -m experiments milestone2            # -> results/milestone2/{geometry/, alanine/, geodesics.pt, figures/, figures/numbers.txt}
+python -m milestones milestone1            # -> results/milestone1/{metrics.json, figures/}
+python -m milestones milestone2            # -> results/milestone2/{geometry/, alanine/, geodesics.pt, figures/, figures/numbers.txt}
 ```
 
 Milestone 2 uses the Müller–Brown model of Milestone 1 and trains it first if `data/mueller_brown/model.pt` is missing.

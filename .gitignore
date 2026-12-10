@@ -4,5 +4,6 @@ __pycache__
 data/
 report_ms1/
 report_ms2/
-milestones/
 pml_space_time_diffusion.egg-info
+results/
+.idea/

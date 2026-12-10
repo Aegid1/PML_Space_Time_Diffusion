@@ -10,7 +10,7 @@ import torch
 from torch import nn
 from diffusion.schedules import VP, alpha_sigma
 from geometry.spline import CubicSpline
-
+from tqdm import tqdm
 
 # Source: spacetime-geometry@1cbc54f (molecular_experiments/mol_utils.py, generalized to D coords)
 def exact_divergence(values, inputs, *, create_graph=False):
@@ -116,6 +116,7 @@ def compute_geodesic(
     n_controls=None,
     lr=0.1,
     time_bounds=(0.0, 1.0),
+    desc=None,
 ):
     """Optimize fixed-endpoint spacetime CubicSpline geodesics using Adam.
 
@@ -142,7 +143,8 @@ def compute_geodesic(
     n_iter = n_iter if n_points > 2 else 0
     energies = []
     best = None
-    for iteration in range(n_iter + 1):
+    progress = tqdm(range(n_iter + 1), desc=desc, disable=desc is None, dynamic_ncols=True)
+    for iteration in progress:
         encoded = curve(s)
         t = low + (high - low) * encoded[1:-1, -1:].sigmoid().clamp(eps, 1 - eps)
         # concatenate initialized points (z_a, z_b) with points of spline into one tensor
