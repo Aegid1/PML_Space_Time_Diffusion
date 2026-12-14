@@ -90,7 +90,7 @@ def curve_energy(model, z, vp=None, *, return_segments=False):
     eta_pts = natural_parameter(x_t, t, vp)
     mu_pts = expectation_parameter(model, x_t, t, vp)
     # Keep exact signed symmetric KL terms scaled by (N - 1) / 2 (no per-term ReLU).
-    segments = ((len(z) - 1) / 2) * (eta_pts.diff(dim=0) * mu_pts.diff(dim=0)).sum(dim=-1) # TODO für was sind die segments gut?
+    segments = ((len(z) - 1) / 2) * (eta_pts.diff(dim=0) * mu_pts.diff(dim=0)).sum(dim=-1)
     return segments if return_segments else segments.sum()
 
 
@@ -117,6 +117,8 @@ def compute_geodesic(
     lr=0.1,
     time_bounds=(0.0, 1.0),
     desc=None,
+    init_std=0.0,
+    generator=None,
 ):
     """Optimize fixed-endpoint spacetime CubicSpline geodesics using Adam.
 
@@ -126,6 +128,8 @@ def compute_geodesic(
     Convention: ``z_a`` and ``z_b`` are finite floating-point ``(D + 1,)`` tensors on the
     same device/dtype with times strictly inside ordered ``time_bounds`` in ``[0, 1]``;
     ``n_points >= 2``, ``n_iter >= 0``, ``lr > 0``, and ``2 <= n_controls <= n_points``.
+    ``init_std``: std of random initial spline weights (0 = straight line at t_min, the default);
+    ``generator`` seeds them.
     """
     n_controls = min(10, n_points) if n_controls is None else n_controls
     low, high = time_bounds
@@ -137,6 +141,9 @@ def compute_geodesic(
     encoded_a = torch.cat((z_a[:-1], torch.logit(((z_a[-1:] - low) / (high - low)).clamp(eps, 1 - eps))))
     encoded_b = torch.cat((z_b[:-1], torch.logit(((z_b[-1:] - low) / (high - low)).clamp(eps, 1 - eps))))
     curve = CubicSpline(begin=encoded_a, end=encoded_b, num_nodes=n_controls, requires_grad=True)
+    if init_std > 0:                                              # random initial curve with the same endpoints
+        with torch.no_grad():
+            curve.params.normal_(0.0, init_std, generator=generator)
     s = torch.linspace(0, 1, n_points, dtype=z_a.dtype, device=z_a.device)
 
     optimizer = torch.optim.Adam(curve.parameters(), lr=lr)
@@ -182,11 +189,3 @@ class ScoreDenoiser(nn.Module):
         alpha, sigma = alpha_sigma(lam)
         score = self.model(x, self.vp.t_from_log_snr(lam), create_graph=True)   # graph kept for the divergence
         return (x + sigma.reshape(-1, 1) ** 2 * score) / alpha.reshape(-1, 1)
-
-
-def denoise_curve(model, z, vp=None):
-    """Posterior mean E[x0 | x_t] at every point of a spacetime curve z = (x_t, t), shape (N, D)."""
-    vp = resolve_vp_schedule(model, vp)
-    x_t, t = z[:, :-1].detach().clone().requires_grad_(True), z[:, -1]
-    with torch.enable_grad():
-        return model(x_t, vp.log_snr(broadcast_batch_time(x_t, t))).detach()

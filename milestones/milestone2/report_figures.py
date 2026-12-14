@@ -3,7 +3,6 @@
 1. plot_geodesic_overview   rows = systems; spacetime (x, y, lam) | data space (straight line, MEP, geodesic)
 2. plot_geodesic_runs       Müller–Brown: runs + analytic geodesic | noise profile lam(s)
 3. plot_transition_paths    sampled paths with straight line and MEP, one panel per system
-4. plot_geodesic_errors     Müller–Brown: t(s) of learned and analytic geodesic | free-energy error dF(s) along the learned one
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,37 +13,40 @@ import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from matplotlib.colors import Normalize
 from matplotlib.lines import Line2D
+from matplotlib.collections import LineCollection
+from matplotlib.colors import LinearSegmentedColormap, Normalize
+from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from scipy.interpolate import RegularGridInterpolator
 from scipy.ndimage import gaussian_filter
-
 import visualization.utils as vu
 import mueller_brown.plotting as mbp          # mbp.ENERGY_MAX follows configure_energy_scale
-from alanine_dipeptide.plotting import RAMACHANDRAN_REGIONS
+from alanine_dipeptide.plotting import VACUUM_STATE_CENTERS
 from alanine_dipeptide.potential import EnergyMLP
 from diffusion.denoiser import mod_pi
-from geometry.plotting import ENDPOINT_STYLE, MEP_STYLE, PALETTE, STRAIGHT_STYLE, TRANSITION_STYLE, colored_path
-from geometry.transition_paths import displacement, reactive_segment, wrap_angles
+from geometry.transition_paths import displacement, wrap_angles
 from mueller_brown.analysis import boltzmann_probabilities, evaluate_on_grid, grid_to_points, make_grid
 from mueller_brown.plotting import MB_ENERGY_TICKS, add_mb_stationary_style, add_potential_contours
 from mueller_brown.potential import X_RANGE, Y_RANGE, mueller_brown_potential
 
 
-def halo(lw):  # white outline as in geometry.plotting
+def halo(lw):  # white outline
     return [pe.Stroke(linewidth=lw, foreground="white"), pe.Normal()]
 
+PALETTE = vu.import_scientific_palette()
+GEODESIC_CMAP = LinearSegmentedColormap.from_list("geodesic", [PALETTE[0], PALETTE[2], PALETTE[8]])   # along s
+STRAIGHT_STYLE = dict(color="white", lw=0.9, ls="--", label="Straight line")
+MEP_STYLE = dict(color="white", lw=1.1, label="MEP", zorder=5, path_effects=[pe.Stroke(linewidth=2.0, foreground="black"), pe.Normal()])
+ENDPOINT_STYLE = dict(marker="o", ms=3.5, mfc="white", mec="black", mew=0.6, ls="none", zorder=6)
+TRANSITION_STYLE = dict(color=PALETTE[2], lw=0.7, alpha=0.9, zorder=5, path_effects=[pe.Stroke(linewidth=1.3, foreground="white", alpha=0.6), pe.Normal()])
 
-LEGEND_STYLE = dict(loc="lower left", frameon=True, framealpha=0.85, edgecolor="none", handlelength=1.4,
-                    fontsize=5, borderpad=0.3, labelspacing=0.2)
+LEGEND_STYLE = dict(loc="lower left", frameon=True, framealpha=0.85, edgecolor="none", handlelength=1.4, fontsize=5, borderpad=0.3, labelspacing=0.2)
 REFERENCE_COLOR = PALETTE[4]                                              # analytic geodesic in all figures
 REFERENCE_STYLE = dict(color=REFERENCE_COLOR, lw=1.0, zorder=7, path_effects=halo(1.8))  # solid, under the learned one
 RUN_COLORS = [PALETTE[2], PALETTE[0], PALETTE[6], PALETTE[9], PALETTE[3], PALETTE[1]]
-# Figure 3 on the turbo colormap: paths white (as usual for trajectories on free-energy surfaces), straight line black
-PATH_COLOR = "#E0119D"
-PATH_STYLE = {**TRANSITION_STYLE, "color": PATH_COLOR, "lw": 0.5, "alpha": 0.6, "path_effects": [], "rasterized": True}
-PATH_STRAIGHT_STYLE = {**STRAIGHT_STYLE, "color": "black"}
-PATH_LEGEND_HANDLE = Line2D([], [], color=PATH_COLOR, lw=1.0)
+PATH_STRAIGHT_STYLE = {**STRAIGHT_STYLE, "color": "black", "lw": 1.1, "zorder": 6, "path_effects": [pe.Stroke(linewidth=2.0, foreground="white"), pe.Normal()]}
+PATH_STYLE = dict(color="black", lw=0.4, alpha=0.45, zorder=5, rasterized=True)
+PATH_LEGEND_HANDLE = Line2D([], [], color="black", lw=1.0, alpha=0.6)
 LAMBDA_LABEL = r"$\lambda=\log\,\mathrm{SNR}$"
 S_LABEL = r"curve parameter $s$"
 PI_TICKS = ([-np.pi, -np.pi / 2, 0, np.pi / 2, np.pi], [r"$-\pi$", r"$-\pi/2$", "0", r"$\pi/2$", r"$\pi$"])  # as in alanine_dipeptide/plotting.py
@@ -119,9 +121,8 @@ def alanine_system(angles, energy_model=None, bins=60, smooth=1.0):
 
     def decorate(ax):
         ax.contour(centres, centres, np.minimum(free, vu.ENERGY_MAX).T, levels=8, colors="k", linewidths=0.4, alpha=0.4)
-        for label, center in RAMACHANDRAN_REGIONS.items():
-            ax.text(*np.deg2rad(center), REGION_LABELS.get(label, label), ha="center", va="center", fontsize=6.5,
-                    path_effects=halo(1.5), zorder=10)
+        for label, center in VACUUM_STATE_CENTERS.items():
+            ax.text(*center, label, ha="center", va="center", fontsize=6.5, path_effects=halo(1.5), zorder=10)
 
     return System("Alanine dipeptide", centres, centres, vu.relative_free_energy(counts / (counts.sum() * h ** 2)),
                   energy_fn=energy_fn, decorate=decorate, vmax=vu.ENERGY_MAX, colorbar_ticks=(0, 2, 4, 6, 8),
@@ -138,13 +139,19 @@ def plot_coords(system, xy, extra=None):
     return np.insert(cols, np.where(np.abs(np.diff(xy, axis=0)).max(1) > np.pi)[0] + 1, np.nan, axis=0)
 
 
-def geodesic_summary(geo):
-    """Highest noise level along the geodesic and where it is reached; energy under the own and the analytic metric."""
-    i = int(np.argmin(geo["lam"]))
-    return dict(label=geo.get("label", ""), energy=geo.get("energy"), energy_analytic=geo.get("energy_analytic"),
-                lam_min=float(geo["lam"][i]), sigma_over_alpha=float(np.exp(-geo["lam"][i] / 2)),
-                s_top=i / (len(geo["lam"]) - 1), x_top=geo["xy"][i].tolist())
-
+def system_summary(title, system, geodesics, stats, unit, notes=()):
+    """Readable block for numbers.txt: curve energy and highest noise level of each geodesic, then the highest energy
+    along straight line, MEP and sampled transition paths (mean ± std over paths) in the units of the system."""
+    u = system.to_potential
+    lines = [title, "-" * len(title), "Geodesics"]
+    for name, geo in geodesics.items():
+        lines.append(f"  {name:<9} E = {geo['energy']:7.2f}   lambda_min = {np.min(geo['lam']):5.2f}")
+    lines += [f"  {note}" for note in notes]
+    lines += [f"Highest energy along the paths [{unit}]",
+              f"  straight line     {u(stats['straight']):7.1f}",
+              f"  MEP               {u(stats['mep']):7.1f}",
+              f"  transition paths  {u(stats['paths_mean']):7.1f} ± {stats['paths_std'] * system.kT:.1f}"]
+    return lines
 
 def path_statistics(system, straight, mep, paths, saddle, radius=None):
     """max_s U in kT of straight line, MEP and every sampled path, and the share of sampled paths closer than `radius`
@@ -154,15 +161,6 @@ def path_statistics(system, straight, mep, paths, saddle, radius=None):
     d_saddle = np.array([np.linalg.norm(displacement(saddle, p, system.periodic), axis=1).min() for p in paths])
     return dict(straight=system.energy_fn(straight).max(), mep=system.energy_fn(mep).max(), paths=e_paths,
                 paths_mean=e_paths.mean(), paths_std=e_paths.std(ddof=1), min_dist_to_saddle=d_saddle, frac_through_saddle=float((d_saddle < radius).mean()))
-
-
-def latex_row(name, stats, system):
-    """Table row in the potential units of the system (Müller–Brown: U, alanine: kT): max energy of straight line,
-    MEP, sampled paths (mean ± std) and share of paths through the saddle."""
-    u = system.to_potential
-    return (f"{name} & {u(stats['straight']):.1f} & {u(stats['mep']):.1f} & ${u(stats['paths_mean']):.1f} \\pm "
-            f"{stats['paths_std'] * system.kT:.1f}$ & {100 * stats['frac_through_saddle']:.0f}\\,\\% \\\\")
-
 
 # Panels
 def draw_landscape(ax, system):
@@ -181,6 +179,17 @@ def draw_landscape(ax, system):
 def draw_path(ax, system, xy, **style):
     coords = plot_coords(system, xy)
     return ax.plot(coords[:, 0], coords[:, 1], **style)
+
+
+def colored_path(ax, coords, **kwargs):
+    """Line coloured along the curve parameter s in [0, 1]; coords (N, 2) for 2D axes, (N, 3) for 3D axes."""
+    coords = np.asarray(coords, dtype=float)
+    segments = np.stack([coords[:-1], coords[1:]], axis=1)
+    collection = Line3DCollection if coords.shape[1] == 3 else LineCollection
+    lc = collection(segments, cmap=GEODESIC_CMAP, norm=Normalize(0, 1), capstyle="round", **kwargs)
+    lc.set_array(np.linspace(0, 1, len(segments)))
+    ax.add_collection(lc)
+    return lc
 
 
 def draw_endpoints(ax, system, xy, z=None, **style):
@@ -293,20 +302,14 @@ def plot_geodesic_runs(rows, output=None, row_height=vu.FIGURE_HEIGHT):
     return finish(fig, None, output)
 
 
-def plot_transition_paths(rows, output=None, height=vu.FIGURE_HEIGHT, stride=8, max_paths_drawn=10, radius=0.2):
-    """Figure 3. rows: dicts with system, straight, mep, paths. Only the reactive part of each path is drawn (last exit
-    from basin A to first entry into B, basin radius ``radius``), every ``stride``-th state."""
+def plot_transition_paths(rows, max_paths_drawn, output=None, height=vu.FIGURE_HEIGHT, stride=8):
+    """Figure 3. rows: dicts with system, straight, mep, paths, every ``stride``-th state."""
     fig = vu.new_figure(height=height)
     axes = np.atleast_1d(fig.subplots(1, len(rows)))
     for ax, row in zip(axes, rows):
         image = draw_landscape(ax, row["system"])
-        straight = np.asarray(row["straight"])
         for p in np.asarray(row["paths"])[:max_paths_drawn]:
-            # draw_path(ax, row["system"], p[::stride], **PATH_STYLE)
-
-            segment = reactive_segment(p, straight[0], straight[-1], radius, row["system"].periodic) # TODO was ist das und wie sieht es ohne dem aus
-            if segment is not None:
-                draw_path(ax, row["system"], segment[::stride], **PATH_STYLE)
+            draw_path(ax, row["system"], p[::stride], **PATH_STYLE)
 
         draw_path(ax, row["system"], row["straight"], **PATH_STRAIGHT_STYLE)
         draw_path(ax, row["system"], row["mep"], **MEP_STYLE)
@@ -314,22 +317,6 @@ def plot_transition_paths(rows, output=None, height=vu.FIGURE_HEIGHT, stride=8, 
     axes[0].legend([PATH_LEGEND_HANDLE, *handles], ["Transition paths", *labels], **LEGEND_STYLE)
     vu.add_energy_colorbar(fig, image, axes.tolist(), extend="max", ticks=rows[0]["system"].colorbar_ticks)
     return finish(fig, [f"{'ABCD'[k]}  {row['system'].name}" for k, row in enumerate(rows)], output)
-
-
-def plot_geodesic_errors(learned, error, reference=None, output=None, height=vu.FIGURE_HEIGHT):
-    """Figure 4, both panels over s, i.e. along the spacetime points (x_s, t_s): A: t(s) of the learned geodesic (and the
-    analytic one for comparison); B: free-energy error dF(s) along the learned geodesic (free_energy_error_along)."""
-    fig = vu.new_figure(height=height)
-    ax_t, ax_f = fig.subplots(1, 2, sharex=True)
-    for geo, color in ((learned, PALETTE[2]), (reference, REFERENCE_COLOR)):
-        if geo is not None:
-            ax_t.plot(np.linspace(0, 1, len(geo["t"])), geo["t"], color=color, lw=1.0, label=geo.get("label"))
-    ax_f.plot(np.linspace(0, 1, len(error)), error, color=PALETTE[2], lw=1.0)
-    ax_f.axhline(0, color="black", lw=0.5, ls=":")
-    ax_t.set(xlabel=S_LABEL, ylabel=r"diffusion time $t$", xlim=(0, 1))
-    ax_f.set(xlabel=S_LABEL, ylabel=r"$\Delta F$ / $k_BT$")
-    ax_t.legend(fontsize=5, frameon=False, handlelength=1.4)
-    return finish(fig, ["A  Noise level along the geodesic", "B  Error along the learned geodesic"], output)
 
 
 def make_report_figures(results, angles, alanine_dir, output):
@@ -354,17 +341,17 @@ def make_report_figures(results, angles, alanine_dir, output):
     plot_transition_paths([
         dict(system=mb, straight=mb_results["straight"], mep=mb_results["mep"], paths=mb_results["paths"]),
         dict(system=aldp, straight=aldp_results["straight"], mep=aldp_results["mep"], paths=aldp_results["paths"])],
-        output / "fig3_transition_paths")
-    plot_geodesic_errors(mb_results["learned"], mb_results["error_learned"], reference=mb_results["analytic"],
-                         output=output / "fig4_geodesic_errors")
+        max_paths_drawn=5,
+        output=output / "fig3_transition_paths")
 
-    lines = [str(geodesic_summary(g)) for g in (mb_results["learned"], mb_results["analytic"], *mb_results["runs"][1:], aldp_results["geodesic"])]
-    error = np.abs(mb_results["error_learned"])
-    lines.append(f"|dF| along the learned geodesic: mean {error.mean():.3f} kT, max {error.max():.3f} kT")
-    lines.append(f"analytic metric: E(learned curve) = {mb_results['energy_learned_curve']:.2f}, "
-                 f"E(analytic geodesic) = {mb_results['energy_analytic_curve']:.2f}")
     saddle_mb = mb_results["mep"][int(np.argmax(mb.energy_fn(mb_results["mep"])))]
-    lines.append(latex_row("Müller–Brown", path_statistics(mb, mb_results["straight"], mb_results["mep"], mb_results["paths"], saddle_mb), mb))
-    lines.append(latex_row("Alanine dipeptide", path_statistics(aldp, aldp_results["straight"], aldp_results["mep"], aldp_results["paths"], aldp_results["saddle"]), aldp))
+    stats_mb = path_statistics(mb, mb_results["straight"], mb_results["mep"], mb_results["paths"], saddle_mb)
+    stats_aldp = path_statistics(aldp, aldp_results["straight"], aldp_results["mep"], aldp_results["paths"], aldp_results["saddle"])
+    e_learned, e_analytic = mb_results["energy_learned_curve"], mb_results["energy_analytic_curve"]
+    lines = system_summary("Müller–Brown", mb, {"learned": mb_results["learned"], "analytic": mb_results["analytic"]}, stats_mb, unit="U", notes=[
+                               f"learned geodesic under the analytic metric: E = {e_learned:.2f} "
+                               f"({100 * (e_learned / e_analytic - 1):+.1f} % vs. analytic)",
+                               ])
+    lines += system_summary("Alanine dipeptide", aldp, {"learned": aldp_results["geodesic"]}, stats_aldp, unit="kJ/mol, relative to the minimum")
     (output / "numbers.txt").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

@@ -8,6 +8,8 @@ noegroup/ScoreMD@149b1ec (via diffusion.sde).
 import math
 import torch
 from torch import nn
+
+from diffusion.schedules import alpha_sigma
 from diffusion.sde import ddpm_posterior, gaussian_perturbation
 
 
@@ -219,8 +221,8 @@ class Denoiser(nn.Module):
         return torch.cat(outputs, dim=0)
 
 
-def load_denoiser(path, device="cpu"):
+def load_denoiser(path, device="cpu", sigma_data=None):
     """Denoiser with the default architecture and the weights from ``path``."""
-    model = Denoiser()
+    model = Denoiser(sigma_data=sigma_data)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     return model.eval()

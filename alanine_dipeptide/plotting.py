@@ -1,5 +1,4 @@
 from pathlib import Path
-
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
 from matplotlib.lines import Line2D
@@ -29,9 +28,13 @@ def ramachandran_histogram(samples, bins=60):
 
 ALANINE_FIGURE_HEIGHT = 2.40
 
-
 RAMACHANDRAN_REGIONS = {"C5": (-142.5, 157.5), "PII": (-76.5, 154.5), r"$\alpha_R$": (-76.5, -16.5), r"$\alpha_L$": (55.5, 28.5)}
 
+VACUUM_STATE_CENTERS = {
+    r"$C_{7\mathrm{eq}}$": np.array([-1.377, 1.094]),
+    r"$C_5$": np.array([-2.577, 2.789]),
+    r"$C_{7\mathrm{ax}}$": np.array([1.094, -0.882]),
+}
 
 def visualize_alanine_dipeptide(angles, conformer_images, representatives, bins=60):
     setup_plotting()

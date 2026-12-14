@@ -1,5 +1,5 @@
+import urllib
 from pathlib import Path
-
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -14,6 +14,7 @@ from alanine_dipeptide.plotting import (
     plot_ramachandran_and_energy_fit,
     ramachandran_histogram,
     visualize_alanine_dipeptide,
+    VACUUM_STATE_CENTERS
 )
 from alanine_dipeptide.potential import (
     RT_300K,
@@ -29,16 +30,27 @@ from alanine_dipeptide.potential import (
 )
 from alanine_dipeptide.prepare import download_aldp
 from alanine_dipeptide.rendering import render_conformers
-from metrics import probability_metrics
-from model.model import Denoiser
-from model.train import edm_denoising_error, train_loop, weighted_denoising_error
+from mueller_brown.metrics import probability_metrics
+from diffusion.denoiser import Denoiser
+from diffusion.train import edm_denoising_error, train_loop, weighted_denoising_error
 from visualization.utils import setup_plotting
+from milestones.paths import FINAL_FRAME_URL
 
 VACUUM_STATE_CENTERS = {
     r"$C_{7\mathrm{eq}}$": np.array([-1.377, 1.094]),
     r"$C_5$": np.array([-2.577, 2.789]),
     r"$C_{7\mathrm{ax}}$": np.array([1.094, -0.882]),
 }
+
+
+def ensure_energy_grid(path):
+    """Tabulated (phi, psi, U) grid of the paper; downloaded once from the pinned upstream commit."""
+    path = Path(path)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(FINAL_FRAME_URL, path)
+        print(f"Downloaded {path}")
+    return path
 
 
 def _tabulated_boltzmann_samples(grid, n_samples, *, kT, seed=42):
@@ -81,7 +93,7 @@ def run_alanine(
     torch.manual_seed(seed)
     grid = load_energy_grid(energy_grid)
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=False)
+    output.mkdir(parents=True, exist_ok=True)
 
     energy, energy_history = fit_energy_surrogate(
         grid, epochs=8192, batch_size=None, lr=1e-3, validation_fraction=0.0, seed=seed

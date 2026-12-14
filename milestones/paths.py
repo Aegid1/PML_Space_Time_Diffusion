@@ -3,7 +3,7 @@
     data/mueller_brown/       traj0.h5, model.pt, figure_generated_samples.npy  (Milestone 1)
     data/aldp/                AImplicitUnconstrained/traj0.h5, A.pdb, final_frame.dat
     results/milestone1/       metrics.json, figures/
-    results/milestone2/       geometry/, alanine/ (energy.pt, denoiser.pt), geodesics.pt, figures/
+    results/milestone2/       geometry/, alanine/ (energy.pt, denoiser_edm.pt), geodesics.pt, figures/
 
 """
 from pathlib import Path

@@ -7,7 +7,7 @@ from scipy.interpolate import RegularGridInterpolator
 import torch
 from torch import nn
 
-from metrics import probability_metrics
+from mueller_brown.metrics import probability_metrics
 from diffusion.denoiser import mod_pi
 from diffusion.sde import euler_maruyama_step
 

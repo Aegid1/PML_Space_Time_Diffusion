@@ -48,23 +48,13 @@ def displacement(a, b, periodic=False):
     d = np.asarray(b, dtype=np.float64) - np.asarray(a, dtype=np.float64)
     return wrap_angles(d) if periodic else d
 
-# TODO das nochmal anschauen
-def reactive_segment(path, a, b, radius=0.2, periodic=False):
-    """Part of a path from its last exit of basin A to its first entry into basin B (basin: distance < radius);
-    None if the path never reaches B."""
-    in_b = np.where(np.linalg.norm(displacement(b, path, periodic), axis=1) < radius)[0]
-    if len(in_b) == 0:
-        return None
-    in_a = np.where(np.linalg.norm(displacement(a, path[:in_b[0]], periodic), axis=1) < radius)[0]
-    return path[(in_a[-1] if len(in_a) else 0):in_b[0] + 1]
 
-# TODO das nochmal anschauen
 def resample_path(xy, n):
     """n points equally spaced in arc length (xy continuous, i.e. unwrapped)."""
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))])
     return np.column_stack([np.interp(np.linspace(0, s[-1], n), s, xy[:, k]) for k in range(xy.shape[1])])
 
-# TODO das nochmal anschauen
+
 def string_method_mep(energy_fn, grad_fn, a, b, periodic=False, n_images=64, n_iter=4000, max_step=5e-3, via=None):
     """
     Minimum energy path with the simplified string method (E, Ren, Vanden-Eijnden 2007), for systems without known
