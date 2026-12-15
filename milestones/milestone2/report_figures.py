@@ -35,7 +35,7 @@ def halo(lw):  # white outline
 
 PALETTE = vu.import_scientific_palette()
 GEODESIC_CMAP = LinearSegmentedColormap.from_list("geodesic", [PALETTE[0], PALETTE[2], PALETTE[8]])   # along s
-STRAIGHT_STYLE = dict(color="white", lw=0.9, ls="--", label="Straight line")
+STRAIGHT_STYLE = dict(color="black", lw=1.0, ls="--", label="Straight line", zorder=6, path_effects=halo(2.0))
 MEP_STYLE = dict(color="white", lw=1.1, label="MEP", zorder=5, path_effects=[pe.Stroke(linewidth=2.0, foreground="black"), pe.Normal()])
 ENDPOINT_STYLE = dict(marker="o", ms=3.5, mfc="white", mec="black", mew=0.6, ls="none", zorder=6)
 TRANSITION_STYLE = dict(color=PALETTE[2], lw=0.7, alpha=0.9, zorder=5, path_effects=[pe.Stroke(linewidth=1.3, foreground="white", alpha=0.6), pe.Normal()])
@@ -256,22 +256,33 @@ def finish(fig, titles, output):
     return fig
 
 
-# Figures
-def plot_geodesic_overview(rows, output=None, row_height=vu.FIGURE_HEIGHT):
-    """Figure 1. rows: dicts with system, geodesic and optional reference, straight, mep. One row per system with the
-    heading "A  <system>" (A on top, B below) and the panels "Spacetime" (lam over the landscape) | "Data space"."""
-    fig = vu.new_figure(height=row_height * len(rows))
-    for letter, subfig, row in zip("ABCDEFGH", np.atleast_1d(fig.subfigures(len(rows), 1, hspace=0.02)), rows):
+def plot_geodesics_and_paths(rows, max_paths_drawn=5, output=None, row_height=1.75, stride=8):
+    """Figure 1. rows: dicts with system, geodesic, paths and optional reference, straight, mep. One row per system
+    with the heading "A  <system>" (A on top, B below) and three panels: "Spacetime" (lam over the landscape) |
+    "Geodesic" (data space with straight line, MEP and geodesic) | "Transition paths" (sampled along the geodesic,
+    every ``stride``-th state, with MEP). One legend for all panels below the figure."""
+    fig = vu.new_figure(height=row_height * len(rows) + 0.2)
+    subfigs = np.atleast_1d(fig.subfigures(len(rows), 1, hspace=0.02))
+    for letter, subfig, row in zip("ABCDEFGH", subfigs, rows):
         system = row["system"]
-        ax3d = subfig.add_subplot(1, 2, 1, projection="3d", computed_zorder=False)
+        ax3d = subfig.add_subplot(1, 3, 1, projection="3d", computed_zorder=False)
         draw_geodesic_spacetime(ax3d, system, [g for g in (row["geodesic"], row.get("reference")) if g is not None])
-        ax = subfig.add_subplot(1, 2, 2)
-        image = draw_geodesic_data_space(ax, system, row["geodesic"], row.get("straight"), row.get("mep"),
-                                         row.get("reference"), legend=row is rows[0])
-        vu.add_energy_colorbar(subfig, image, ax, extend="max", ticks=system.colorbar_ticks)
-        ax3d.set_title("Spacetime", fontsize=7)
-        ax.set_title("Data space", fontsize=7)
+        ax_geo, ax_paths = subfig.add_subplot(1, 3, 2), subfig.add_subplot(1, 3, 3)
+        image = draw_geodesic_data_space(ax_geo, system, row["geodesic"], row.get("straight"), row.get("mep"),
+                                         row.get("reference"), legend=False)
+        draw_landscape(ax_paths, system)
+        for p in np.asarray(row["paths"])[:max_paths_drawn]:
+            draw_path(ax_paths, system, p[::stride], **PATH_STYLE)
+        draw_path(ax_paths, system, row["mep"], **MEP_STYLE)
+        ax_paths.set_ylabel("")                                         # same axis as the geodesic panel
+        vu.add_energy_colorbar(subfig, image, [ax_geo, ax_paths], extend="max", ticks=system.colorbar_ticks)
+        for ax, title in ((ax3d, "Spacetime"), (ax_geo, "Data space"), (ax_paths, "Transition paths")):
+            ax.set_title(title, fontsize=7, pad=2)
         vu.add_panel_headings(subfig, [f"{letter}  {system.name}"])
+        if row is rows[0]:
+            handles, labels = ax_geo.get_legend_handles_labels()
+    subfigs[-1].legend([*handles, PATH_LEGEND_HANDLE], [*labels, "Transition paths"], loc="outside lower center",
+                       ncol=len(handles) + 1, frameon=False, fontsize=6, handlelength=1.6, columnspacing=1.2)
     return finish(fig, None, output)
 
 
@@ -302,23 +313,6 @@ def plot_geodesic_runs(rows, output=None, row_height=vu.FIGURE_HEIGHT):
     return finish(fig, None, output)
 
 
-def plot_transition_paths(rows, max_paths_drawn, output=None, height=vu.FIGURE_HEIGHT, stride=8):
-    """Figure 3. rows: dicts with system, straight, mep, paths, every ``stride``-th state."""
-    fig = vu.new_figure(height=height)
-    axes = np.atleast_1d(fig.subplots(1, len(rows)))
-    for ax, row in zip(axes, rows):
-        image = draw_landscape(ax, row["system"])
-        for p in np.asarray(row["paths"])[:max_paths_drawn]:
-            draw_path(ax, row["system"], p[::stride], **PATH_STYLE)
-
-        draw_path(ax, row["system"], row["straight"], **PATH_STRAIGHT_STYLE)
-        draw_path(ax, row["system"], row["mep"], **MEP_STYLE)
-    handles, labels = axes[0].get_legend_handles_labels()
-    axes[0].legend([PATH_LEGEND_HANDLE, *handles], ["Transition paths", *labels], **LEGEND_STYLE)
-    vu.add_energy_colorbar(fig, image, axes.tolist(), extend="max", ticks=rows[0]["system"].colorbar_ticks)
-    return finish(fig, [f"{'ABCD'[k]}  {row['system'].name}" for k, row in enumerate(rows)], output)
-
-
 def make_report_figures(results, angles, alanine_dir, output):
     """Figures 1-4 and the table rows from the results of geodesics.compute (or geodesics.load)."""
     vu.setup_plotting()
@@ -329,20 +323,12 @@ def make_report_figures(results, angles, alanine_dir, output):
     energy.load_state_dict(torch.load(Path(alanine_dir) / "energy.pt", map_location="cpu", weights_only=True))
     aldp = alanine_system(angles, energy.eval())
 
-    plot_geodesic_overview([
+    plot_geodesics_and_paths([
         dict(system=mb, geodesic=mb_results["learned"], reference=mb_results["analytic"],
-             straight=mb_results["straight"], mep=mb_results["mep"]),
+             straight=mb_results["straight"], mep=mb_results["mep"], paths=mb_results["paths"]),
         dict(system=aldp, geodesic=aldp_results["geodesic"], straight=aldp_results["straight"],
-             mep=aldp_results["mep"])],
-        output / "fig1_geodesics")
-    plot_geodesic_runs([dict(system=mb, runs=mb_results["runs"], mep=mb_results["mep"]),
-                        dict(system=aldp, runs=aldp_results["runs"], mep=aldp_results["mep"])],
-                       output / "fig2_runs")
-    plot_transition_paths([
-        dict(system=mb, straight=mb_results["straight"], mep=mb_results["mep"], paths=mb_results["paths"]),
-        dict(system=aldp, straight=aldp_results["straight"], mep=aldp_results["mep"], paths=aldp_results["paths"])],
-        max_paths_drawn=5,
-        output=output / "fig3_transition_paths")
+             mep=aldp_results["mep"], paths=aldp_results["paths"])],
+        output=output / "fig1_geodesics")
 
     saddle_mb = mb_results["mep"][int(np.argmax(mb.energy_fn(mb_results["mep"])))]
     stats_mb = path_statistics(mb, mb_results["straight"], mb_results["mep"], mb_results["paths"], saddle_mb)

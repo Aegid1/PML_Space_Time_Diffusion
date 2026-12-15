@@ -113,7 +113,7 @@ def compute_geodesic(
     n_iter=300,
     *,
     vp=None,
-    n_controls=None,
+    n_controls=10,
     lr=0.1,
     time_bounds=(0.0, 1.0),
     desc=None,
@@ -131,7 +131,7 @@ def compute_geodesic(
     ``init_std``: std of random initial spline weights (0 = straight line at t_min, the default);
     ``generator`` seeds them.
     """
-    n_controls = min(10, n_points) if n_controls is None else n_controls
+    n_controls = min(n_controls, n_points)
     low, high = time_bounds
 
     vp = resolve_vp_schedule(model, vp)
