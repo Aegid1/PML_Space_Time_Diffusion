@@ -86,11 +86,14 @@ cd /home/gregorlied/PML-MS2
 mkdir -p data/aldp
 curl -fL https://raw.githubusercontent.com/rafalkarczewski/spacetime-geometry/1cbc54f2ae59b28bb2d6bc799a2c7b475d395cbb/molecular_experiments/final_frame.dat -o data/aldp/final_frame.dat
 cp container.sif /tmp/container.sif
-apptainer run --writable /tmp/container.sif uv run --frozen -- python -m alanine_dipeptide.main
-apptainer run --writable /tmp/container.sif uv run --frozen -- python -m model.geometry
-apptainer run --writable /tmp/container.sif uv run --frozen -- python -m unittest discover -s tests
+
+# Milestone 1 (also creates data/mueller_brown/, which Milestone 2 needs)
+apptainer exec --writable /tmp/container.sif uv run --frozen --extra aldp -- python -m milestones milestone1
+
+# Milestone 2
+apptainer exec --writable /tmp/container.sif uv run --frozen --extra aldp -- python -m milestones milestone2
 ```
-```
+
 
 ## Reproduction locally
 
