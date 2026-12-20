@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-aldp = [
+ala2 = [
     "bgmol @ git+https://github.com/noegroup/bgmol.git@2be2ede75ce137258fc83c01b28648a8c29161de",
     "bgflow @ git+https://github.com/noegroup/bgflow.git@fbba56fac3eb88f6825d2bd4f745ee75ae9715e1",
     "mdtraj==1.9.9",
@@ -30,18 +30,18 @@ aldp = [
     "requests==2.32.3",
     "setuptools==80.10.2",
     "networkx==3.6.1",
-    "einops>=0.8.0,<0.9",
+    "einops>=0.8.0,<9",
 ]
 
 [tool.uv]
 package = true
 
 [tool.setuptools]
-packages = ["alanine_dipeptide", "diffusion", "milestones", "milestones.milestone1", "milestones.milestone2",
-            "geometry", "mueller_brown", "simulation", "visualization"]
+package-dir = {"" = "src", "pipelines" = "pipelines"}
+packages = ["ala2", "diffusion", "geometry", "mueller_brown", "pipelines", "plotting", "simulation"]
 
 [tool.setuptools.package-data]
-visualization = ["fonts/helvetica/*.ttf"]
+plotting = ["fonts/helvetica/*.ttf"]
 
 # MDTraj 1.9.9 supplies mdtraj.utils.six, which the pinned bgmol requires.
 # Its legacy TNG callbacks trigger a default error in current Apple Clang.

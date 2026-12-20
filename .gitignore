@@ -2,8 +2,8 @@
 .DS_Store
 __pycache__
 data/
-report_ms1/
-report_ms2/
+reports/
 pml_space_time_diffusion.egg-info
 results/
 .idea/
+*.pdf

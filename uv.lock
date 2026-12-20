@@ -1343,7 +1343,7 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-aldp = [
+ala2 = [
     { name = "bgflow" },
     { name = "bgmol" },
     { name = "einops" },
@@ -1357,27 +1357,27 @@ aldp = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bgflow", marker = "extra == 'aldp'", git = "https://github.com/noegroup/bgflow.git?rev=fbba56fac3eb88f6825d2bd4f745ee75ae9715e1" },
-    { name = "bgmol", marker = "extra == 'aldp'", git = "https://github.com/noegroup/bgmol.git?rev=2be2ede75ce137258fc83c01b28648a8c29161de" },
-    { name = "einops", marker = "extra == 'aldp'", specifier = ">=0.8.0,<0.9" },
+    { name = "bgflow", marker = "extra == 'ala2'", git = "https://github.com/noegroup/bgflow.git?rev=fbba56fac3eb88f6825d2bd4f745ee75ae9715e1" },
+    { name = "bgmol", marker = "extra == 'ala2'", git = "https://github.com/noegroup/bgmol.git?rev=2be2ede75ce137258fc83c01b28648a8c29161de" },
+    { name = "einops", marker = "extra == 'ala2'", specifier = ">=0.8.0,<0.9" },
     { name = "h5py", specifier = "==3.12.1" },
     { name = "ipykernel", specifier = "==6.29.5" },
     { name = "jupyterlab", specifier = ">=4.3.0,<5" },
     { name = "matplotlib", specifier = "==3.9.4" },
-    { name = "mdtraj", marker = "extra == 'aldp'", specifier = "==1.9.9" },
+    { name = "mdtraj", marker = "extra == 'ala2'", specifier = "==1.9.9" },
     { name = "nbclient", specifier = "==0.10.2" },
     { name = "nbformat", specifier = "==5.10.4" },
-    { name = "networkx", marker = "extra == 'aldp'", specifier = "==3.6.1" },
+    { name = "networkx", marker = "extra == 'ala2'", specifier = "==3.6.1" },
     { name = "numpy", specifier = ">=1.26.4,<2" },
-    { name = "openmm", marker = "extra == 'aldp'", specifier = ">=8.2.0,<9" },
-    { name = "pyyaml", marker = "extra == 'aldp'", specifier = "==6.0.2" },
-    { name = "requests", marker = "extra == 'aldp'", specifier = "==2.32.3" },
+    { name = "openmm", marker = "extra == 'ala2'", specifier = ">=8.2.0,<9" },
+    { name = "pyyaml", marker = "extra == 'ala2'", specifier = "==6.0.2" },
+    { name = "requests", marker = "extra == 'ala2'", specifier = "==2.32.3" },
     { name = "scipy", specifier = "==1.15.3" },
-    { name = "setuptools", marker = "extra == 'aldp'", specifier = "==80.10.2" },
+    { name = "setuptools", marker = "extra == 'ala2'", specifier = "==80.10.2" },
     { name = "torch", specifier = ">=2.4.1,<3" },
     { name = "tqdm", specifier = ">=4.67.0,<5" },
 ]
-provides-extras = ["aldp"]
+provides-extras = ["ala2"]
 
 [[package]]
 name = "prometheus-client"
