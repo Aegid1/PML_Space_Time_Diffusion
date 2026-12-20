@@ -43,11 +43,16 @@ cd /home/gregorlied/PML-MS2
 ```bash
 apptainer build container.sif container.def
 apptainer overlay create --size 12288 container.sif
-cp container.sif /tmp/container.sif
-apptainer shell --writable /tmp/container.sif
-uv run --frozen --extra ala2 -- python -c "import torch"
-exit
-cp /tmp/container.sif container.sif
+```
+
+**Install dependencies:**
+```bash
+tmp=$(mktemp -d /tmp/pml-ms2.XXXXXXXX)
+cp container.sif "$tmp/container.sif"
+apptainer exec --writable "$tmp/container.sif" \
+    uv run --frozen --extra ala2 --cache-dir "$tmp/cache" --link-mode copy -- python -c "import torch" &&
+    apptainer exec "$tmp/container.sif" python -c "import torch; print(torch.__version__)" &&
+    cp "$tmp/container.sif" container.sif
 ```
 
 **Run on cluster:**

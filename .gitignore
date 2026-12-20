@@ -7,3 +7,4 @@ pml_space_time_diffusion.egg-info
 results/
 .idea/
 *.pdf
+*.sif
