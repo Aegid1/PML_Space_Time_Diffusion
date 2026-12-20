@@ -43,9 +43,9 @@ cd /home/gregorlied/PML-MS2
 ```bash
 apptainer build container.sif container.def
 apptainer overlay create --size 12288 container.sif
-cp container.sif /tmp/
+cp container.sif /tmp/container.sif
 apptainer shell --writable /tmp/container.sif
-uv run --frozen --extra ala2 python -c "import torch"
+uv run --frozen --extra ala2 -- python -c "import torch"
 exit
 cp /tmp/container.sif container.sif
 ```
@@ -54,7 +54,6 @@ cp /tmp/container.sif container.sif
 ```sh
 srun --partition=gpu-teaching-2h --gpus-per-node=1 --ntasks-per-node=2 --mem=8GB --pty bash
 cd /home/gregorlied/PML-MS2
-cp container.sif /tmp/container.sif
-apptainer run --writable /tmp/container.sif uv run --frozen -- python -m pipelines milestone2
-apptainer run --writable /tmp/container.sif uv run --frozen -- python -m unittest discover -s tests
+apptainer run container.sif milestone2
+apptainer exec container.sif python -m unittest discover -s tests
 ```
